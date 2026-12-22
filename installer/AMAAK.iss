@@ -23,8 +23,8 @@ WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 Uninstallable=yes
-VersionInfoVersion=1.9.1.0
-VersionInfoProductVersion=1.9.1
+VersionInfoVersion=1.9.2.0
+VersionInfoProductVersion=1.9.2
 VersionInfoProductName=AMAAK Offline Enterprise
 VersionInfoDescription=AMAAK Offline Enterprise Installer
 
