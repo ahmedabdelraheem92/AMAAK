@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'AMAAK_Offline_Enterprise_Edition_1.9.1_Source*.zip'
-      - 'AMAAK_1.9.3_Cloud_Formula_Engine_Overlay.zip'
+      - 'AMAAK_1.9.5_TDS_Reverse_Engineering_Source.zip'
+      - 'AMAAK_1.9.5_TDS_OCR_CI_Patch.zip'
+      - '.github/workflows/build-windows-installer.yml'
 
 permissions:
   contents: read
@@ -16,113 +17,126 @@ jobs:
     timeout-minutes: 240
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Extract source archive
+      - name: Extract AMAAK 1.9.5 source
         shell: pwsh
         run: |
-          $archive = Get-ChildItem -File -Filter 'AMAAK_Offline_Enterprise_Edition_1.9.1_Source*.zip' | Select-Object -First 1
-          if (-not $archive) { throw 'AMAAK 1.9.1 source ZIP was not found in repository root.' }
+          $archive = 'AMAAK_1.9.5_TDS_Reverse_Engineering_Source.zip'
+          if (!(Test-Path $archive)) { throw "Required source archive not found: $archive" }
           New-Item -ItemType Directory -Force -Path source | Out-Null
-          Expand-Archive -LiteralPath $archive.FullName -DestinationPath source -Force
-          if (!(Test-Path 'source/amaak_flv/apps/amaak-desktop/package.json')) { throw 'Desktop package.json is missing after extraction.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath source -Force
+          if (!(Test-Path 'source/amaak_flv/apps/amaak-desktop/package.json')) { throw 'AMAAK 1.9.5 desktop package.json is missing.' }
+          $version = (Get-Content 'source/amaak_flv/apps/amaak-desktop/package.json' -Raw | ConvertFrom-Json).version
+          if ($version -ne '1.9.5') { throw "Expected AMAAK 1.9.5 source, found $version" }
+
+      - name: Apply TDS OCR and CI hardening patch
+        shell: pwsh
+        run: |
+          $patch = 'AMAAK_1.9.5_TDS_OCR_CI_Patch.zip'
+          if (!(Test-Path $patch)) { throw "Required source patch not found: $patch. Upload the matching patch archive before building." }
+          Expand-Archive -LiteralPath $patch -DestinationPath source -Force
+          $app = 'source/amaak_flv/apps/amaak-desktop'
+          foreach ($required in @('tds-ocr.js','renderer/pdf-ocr-renderer.html','tests/tds-pdf-ocr.electron.js','tests/remote-ai-live.test.js')) {
+            if (!(Test-Path (Join-Path $app $required))) { throw "Patch file missing after extraction: $required" }
+          }
+          $p = Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json
+          if ($p.version -ne '1.9.5' -or $p.build.extraMetadata.version -ne '1.9.5') { throw 'Package version metadata is inconsistent.' }
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: source/amaak_flv/apps/amaak-desktop/package-lock.json
 
-      - name: Apply cloud AI and live web research overlay
-        shell: pwsh
-        run: |
-          $overlayZip = 'AMAAK_1.9.3_Cloud_Formula_Engine_Overlay.zip'
-          if (!(Test-Path $overlayZip)) { throw 'AMAAK 1.9.3 Cloud Formula Engine overlay ZIP was not found in repository root.' }
-          Expand-Archive -LiteralPath $overlayZip -DestinationPath 'overlay' -Force
-          node overlay/apply-overlay.js (Join-Path $env:GITHUB_WORKSPACE 'source\amaak_flv\apps\amaak-desktop')
-
-      - name: Align package version
-        shell: pwsh
+      - name: Install locked dependencies
         working-directory: source/amaak_flv/apps/amaak-desktop
-        run: |
-          $p = Get-Content 'package.json' -Raw | ConvertFrom-Json
-          $p.version = '1.9.3'
-          $p.build.extraMetadata.version = '1.9.3'
-          $p | ConvertTo-Json -Depth 100 | Set-Content 'package.json' -Encoding utf8
+        run: npm ci --no-audit --no-fund
 
-      - name: Install dependencies
-        working-directory: source/amaak_flv/apps/amaak-desktop
-        run: npm install --no-audit --no-fund
-
-      - name: Run source tests
+      - name: Run deterministic engine and mock integration tests
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: |
           npm run test:rd
           npm run test:ii
           npm run test:knowledge
-          npm run test:remote-ai
+          npm run test:tds
+          npm run test:tds:ocr
+          npm run test:remote-ai:mock
 
-      - name: Download Ollama and prepare offline models
+      - name: Run optional live AI provider connectivity test
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        env:
+          AMAAK_LIVE_AI_API_KEY: \${{ secrets.AMAAK_LIVE_AI_API_KEY }}
+          AMAAK_LIVE_AI_BASE_URL: \${{ secrets.AMAAK_LIVE_AI_BASE_URL }}
+          AMAAK_LIVE_AI_MODEL: \${{ secrets.AMAAK_LIVE_AI_MODEL }}
+        shell: pwsh
+        run: npm run test:remote-ai:live
+
+      - name: Download Ollama models and bundled Tesseract OCR runtime
         working-directory: source/amaak_flv/apps/amaak-desktop
         env:
           AMAAK_GENERATION_MODEL: qwen2.5:3b
           AMAAK_EMBEDDING_MODEL: nomic-embed-text
         run: npm run prepare:runtime
 
-      - name: Verify bundled runtime
-        shell: pwsh
+      - name: Verify bundled offline runtimes
         working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
         run: |
-          if (!(Test-Path 'runtime/ollama/ollama.exe')) { throw 'ollama.exe is missing' }
-          if (!(Test-Path 'runtime/manifest.json')) { throw 'runtime manifest is missing' }
           $manifest = Get-Content 'runtime/manifest.json' -Raw | ConvertFrom-Json
-          if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Generation model is missing' }
-          if (!($manifest.models -contains 'nomic-embed-text' -or $manifest.models -contains 'nomic-embed-text:latest')) { throw 'Embedding model is missing' }
+          if (!(Test-Path 'runtime/ollama/ollama.exe')) { throw 'Bundled Ollama executable is missing.' }
+          if (!(Test-Path 'runtime/ocr/tesseract.exe')) { throw 'Bundled Tesseract executable is missing.' }
+          if (!(Test-Path 'runtime/ocr/tessdata/eng.traineddata')) { throw 'Bundled Tesseract English data is missing.' }
+          if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Qwen 2.5 3B model is missing.' }
+          if (!($manifest.models -contains 'nomic-embed-text' -or $manifest.models -contains 'nomic-embed-text:latest')) { throw 'nomic-embed-text model is missing.' }
+          if ($manifest.ocr.engine -ne 'tesseract' -or $manifest.ocr.version -ne '5.5.3.20260724') { throw 'OCR runtime manifest is invalid.' }
 
-      - name: Build unpacked Windows application
+      - name: Test PDF text extraction and real scanned-PDF OCR
         working-directory: source/amaak_flv/apps/amaak-desktop
-        run: npx electron-builder --win --dir
+        run: npm run test:tds:pdf-ocr
 
-      - name: Install Inno Setup compiler
-        shell: pwsh
-        run: |
-          choco install innosetup --yes --no-progress
-          $pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-          $candidates = @(
-            (Join-Path $pf86 'Inno Setup 6\ISCC.exe'),
-            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
-            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe')
-          )
-          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $iscc) { throw 'Inno Setup compiler (ISCC.exe) was not found after installation.' }
-          "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Build single-file offline installer
-        shell: pwsh
-        env:
-          AMAAK_VERSION: 1.9.3
-        run: |
-          $env:AMAAK_SOURCE_DIR = Join-Path $env:GITHUB_WORKSPACE 'source\amaak_flv\apps\amaak-desktop'
-          $env:AMAAK_OUTPUT_DIR = Join-Path $env:AMAAK_SOURCE_DIR 'dist-installer'
-          New-Item -ItemType Directory -Force -Path $env:AMAAK_OUTPUT_DIR | Out-Null
-          & $env:ISCC_PATH /Qp installer/AMAAK.iss
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-
-      - name: Verify installer and bundled payload
-        shell: pwsh
+      - name: Build Windows NSIS installer
         working-directory: source/amaak_flv/apps/amaak-desktop
+        run: npm run dist:offline
+
+      - name: Verify installer payload
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
         run: |
-          $setup = Get-ChildItem 'dist-installer' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' -ErrorAction Stop | Select-Object -First 1
-          if (-not $setup) { throw 'No single-file offline Setup.exe was produced.' }
+          $setup = Get-ChildItem 'dist' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' -ErrorAction Stop | Select-Object -First 1
+          if (-not $setup) { throw 'AMAAK_Offline_Enterprise_Setup.exe was not produced.' }
+          if ($setup.Length -lt 100MB) { throw 'Installer is unexpectedly small; bundled models may be missing.' }
+          if ($setup.Length -ge 4GB) { throw 'Installer exceeds the supported 4 GB single-file size limit.' }
           Write-Host "Installer: $($setup.FullName), size: $([math]::Round($setup.Length / 1MB, 1)) MB"
-          if ($setup.Length -lt 100MB) { throw 'Installer is unexpectedly small. Bundled Ollama/models may be missing.' }
-          if ($setup.Length -ge 4GB) { throw 'Installer reached the Windows 4 GB single-file limit. Do not publish an incomplete or split package.' }
-          if (!(Test-Path 'dist/win-unpacked/resources/runtime/ollama/ollama.exe')) { throw 'Ollama runtime is missing from packaged application.' }
-          if (!(Test-Path 'dist/win-unpacked/resources/runtime/manifest.json')) { throw 'Runtime manifest is missing from packaged application.' }
+          foreach ($file in @('dist/win-unpacked/resources/runtime/ollama/ollama.exe','dist/win-unpacked/resources/runtime/ocr/tesseract.exe','dist/win-unpacked/resources/runtime/ocr/tessdata/eng.traineddata','dist/win-unpacked/resources/runtime/manifest.json')) {
+            if (!(Test-Path $file)) { throw "Bundled runtime file missing: $file" }
+          }
 
-      - name: Upload Windows installer
-        uses: actions/upload-artifact@v4
+      - name: Install and launch Windows application smoke test
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path 'dist/AMAAK_Offline_Enterprise_Setup.exe').Path
+          $installDir = Join-Path $env:RUNNER_TEMP 'AMAAK-Install-Smoke'
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          $install = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Silent installation failed with exit code $($install.ExitCode)." }
+          $appExe = Join-Path $installDir 'AMAAK.exe'
+          if (!(Test-Path $appExe)) { throw "Installed application executable not found at $appExe" }
+          $appProcess = Start-Process -FilePath $appExe -ArgumentList @('--disable-gpu') -PassThru
+          Start-Sleep -Seconds 20
+          $running = Get-Process -Id $appProcess.Id -ErrorAction SilentlyContinue
+          if (-not $running) { throw 'AMAAK process exited during the 20-second startup smoke test.' }
+          Write-Host "AMAAK installed and remained running. PID=$($running.Id), WindowTitle=$($running.MainWindowTitle)"
+          Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+          $uninstaller = Join-Path $installDir 'Uninstall AMAAK.exe'
+          if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait }
+
+      - name: Upload AMAAK 1.9.5 Windows offline installer
+        uses: actions/upload-artifact@v7
         with:
-          name: AMAAK-1.9.3-Windows-Offline-Installer
-          path: source/amaak_flv/apps/amaak-desktop/dist-installer/AMAAK_Offline_Enterprise_Setup.exe
+          name: AMAAK-1.9.5-Windows-Offline-Installer
+          path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Setup.exe
           if-no-files-found: error
           retention-days: 14
