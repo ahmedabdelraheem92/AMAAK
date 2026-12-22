@@ -1,0 +1,91 @@
+name: Build AMAAK Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'AMAAK_Offline_Enterprise_Edition_1.9.1_Source*.zip'
+      - '.github/workflows/build-windows-installer.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract source archive
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem -File -Filter 'AMAAK_Offline_Enterprise_Edition_1.9.1_Source*.zip' | Select-Object -First 1
+          if (-not $archive) { throw 'AMAAK 1.9.1 source ZIP was not found in repository root.' }
+          New-Item -ItemType Directory -Force -Path source | Out-Null
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath source -Force
+          if (!(Test-Path 'source/amaak_flv/apps/amaak-desktop/package.json')) { throw 'Desktop package.json is missing after extraction.' }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Align package version
+        shell: pwsh
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        run: |
+          $p = Get-Content 'package.json' -Raw | ConvertFrom-Json
+          $p.version = '1.9.1'
+          $p.build.extraMetadata.version = '1.9.1'
+          $p | ConvertTo-Json -Depth 100 | Set-Content 'package.json' -Encoding utf8
+
+      - name: Install dependencies
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Run source tests
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        run: |
+          npm run test:rd
+          npm run test:ii
+          npm run test:knowledge
+
+      - name: Download Ollama and prepare offline models
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        env:
+          AMAAK_GENERATION_MODEL: qwen2.5:3b
+          AMAAK_EMBEDDING_MODEL: nomic-embed-text
+        run: npm run prepare:runtime
+
+      - name: Verify bundled runtime
+        shell: pwsh
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        run: |
+          if (!(Test-Path 'runtime/ollama/ollama.exe')) { throw 'ollama.exe is missing' }
+          if (!(Test-Path 'runtime/manifest.json')) { throw 'runtime manifest is missing' }
+          $manifest = Get-Content 'runtime/manifest.json' -Raw | ConvertFrom-Json
+          if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Generation model is missing' }
+          if (!($manifest.models -contains 'nomic-embed-text' -or $manifest.models -contains 'nomic-embed-text:latest')) { throw 'Embedding model is missing' }
+
+      - name: Build Windows NSIS installer
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        run: npm run dist:offline
+
+      - name: Verify installer
+        shell: pwsh
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        run: |
+          $setup = Get-ChildItem 'dist' -Filter '*.exe' -Recurse -ErrorAction Stop | Select-Object -First 1
+          if (-not $setup) { throw 'No Windows installer EXE was produced.' }
+          Write-Host "Installer: $($setup.FullName), size: $([math]::Round($setup.Length / 1MB, 1)) MB"
+          if ($setup.Length -lt 100MB) { throw 'Installer is unexpectedly small. Bundled Ollama/models may be missing.' }
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMAAK-1.9.1-Windows-Offline-Installer
+          path: source/amaak_flv/apps/amaak-desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
