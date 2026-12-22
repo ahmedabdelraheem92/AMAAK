@@ -1,0 +1,69 @@
+name: Build AMAAK Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: amaak_flv/apps/amaak-desktop/package-lock.json
+      - name: Install dependencies
+        working-directory: amaak_flv/apps/amaak-desktop
+        run: npm ci
+      - name: Download Ollama for Windows and pull offline models
+        working-directory: amaak_flv/apps/amaak-desktop
+        env:
+          AMAAK_GENERATION_MODEL: qwen2.5:3b
+          AMAAK_EMBEDDING_MODEL: nomic-embed-text
+        run: npm run prepare:runtime
+      - name: Verify bundled runtime
+        working-directory: amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'runtime/ollama/ollama.exe')) { throw 'ollama.exe is missing' }
+          if (!(Test-Path 'runtime/manifest.json')) { throw 'runtime manifest is missing' }
+          $manifest = Get-Content 'runtime/manifest.json' -Raw | ConvertFrom-Json
+          if (!($manifest.models -contains 'qwen2.5:3b')) { throw 'Generation model is missing' }
+          if (!($manifest.models -contains 'nomic-embed-text')) { throw 'Embedding model is missing' }
+      - name: Check free disk space
+        shell: pwsh
+        run: Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize
+
+      - name: Build NSIS installer
+        working-directory: amaak_flv/apps/amaak-desktop
+        run: npm run dist:offline
+      - name: Verify installer exists
+        shell: pwsh
+        working-directory: amaak_flv/apps/amaak-desktop
+        run: |
+          Write-Host "Contents of dist/ after the build:"
+          if (Test-Path 'dist') { Get-ChildItem 'dist' -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host }
+          else { Write-Host "dist/ does not exist" }
+          $setup = Get-ChildItem 'dist' -Filter '*.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $setup) { throw 'No .exe was produced in dist/. See the listing above.' }
+          $mb = [math]::Round($setup.Length / 1MB)
+          Write-Host "Found $($setup.Name) ($mb MB)"
+          if ($setup.Length -lt 100MB) { throw "Installer unexpectedly small: $mb MB" }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMAAK-Windows-Offline-Installer
+          path: amaak_flv/apps/amaak-desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
