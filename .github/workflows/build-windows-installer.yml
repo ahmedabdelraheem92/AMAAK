@@ -78,10 +78,11 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --yes --no-progress
+          $pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
           $candidates = @(
-            "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe",
-            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-            "$env:ProgramFiles\Inno Setup 7\ISCC.exe"
+            (Join-Path $pf86 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe')
           )
           $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) { throw 'Inno Setup compiler (ISCC.exe) was not found after installation.' }
