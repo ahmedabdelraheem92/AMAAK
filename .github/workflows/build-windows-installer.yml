@@ -103,6 +103,18 @@ jobs:
           });
           '@ | Set-Content -LiteralPath $testPath -Encoding utf8
 
+      - name: Configure local PDF.js worker for Electron OCR rendering
+        shell: pwsh
+        run: |
+          $rendererPath = 'source/amaak_flv/apps/amaak-desktop/renderer/pdf-ocr-renderer.html'
+          $html = Get-Content $rendererPath -Raw
+          $needle = 'window.__amaakPdfOcrReady = true;'
+          if (!$html.Contains($needle)) { throw 'Could not locate PDF.js renderer initialization marker.' }
+          $worker = "pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).href;`n$needle"
+          $html = $html.Replace($needle, $worker)
+          Set-Content -LiteralPath $rendererPath -Value $html -Encoding utf8
+          if (!(Select-String -Path $rendererPath -Pattern 'GlobalWorkerOptions.workerSrc' -Quiet)) { throw 'PDF.js workerSrc was not configured.' }
+
       - name: Exclude AI and OCR runtimes from NSIS payload
         shell: pwsh
         run: |
