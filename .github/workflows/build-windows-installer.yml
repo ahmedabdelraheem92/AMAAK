@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source.zip'
+      - 'build/apply-formulation-intelligence.js'
       - '.github/workflows/build-windows-installer.yml'
 
 permissions:
