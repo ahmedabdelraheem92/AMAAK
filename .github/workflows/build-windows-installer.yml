@@ -37,9 +37,8 @@ jobs:
       - name: Apply cloud AI and live web research overlay
         shell: pwsh
         run: |
-          $encoded = Get-Content 'patches/AMAAK_1.9.2_Remote_AI_Overlay.zip.b64' -Raw
-          $overlayZip = Join-Path $env:RUNNER_TEMP 'amaak-remote-ai-overlay.zip'
-          [IO.File]::WriteAllBytes($overlayZip, [Convert]::FromBase64String($encoded))
+          $overlayZip = 'patches/AMAAK_1.9.2_Remote_AI_Overlay.zip'
+          if (!(Test-Path $overlayZip)) { throw 'Upload the AMAAK 1.9.2 overlay ZIP to patches/ before building.' }
           Expand-Archive -LiteralPath $overlayZip -DestinationPath 'patches/overlay' -Force
           node patches/overlay/apply-overlay.js (Join-Path $env:GITHUB_WORKSPACE 'source\amaak_flv\apps\amaak-desktop')
 
@@ -102,7 +101,7 @@ jobs:
       - name: Build single-file offline installer
         shell: pwsh
         env:
-          AMAAK_VERSION: 1.9.1
+          AMAAK_VERSION: 1.9.2
         run: |
           $env:AMAAK_SOURCE_DIR = Join-Path $env:GITHUB_WORKSPACE 'source\amaak_flv\apps\amaak-desktop'
           $env:AMAAK_OUTPUT_DIR = Join-Path $env:AMAAK_SOURCE_DIR 'dist-installer'
