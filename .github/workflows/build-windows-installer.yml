@@ -82,9 +82,9 @@ jobs:
       - name: Run optional live AI provider connectivity test
         working-directory: source/amaak_flv/apps/amaak-desktop
         env:
-          AMAAK_LIVE_AI_API_KEY: \${{ secrets.AMAAK_LIVE_AI_API_KEY }}
-          AMAAK_LIVE_AI_BASE_URL: \${{ secrets.AMAAK_LIVE_AI_BASE_URL }}
-          AMAAK_LIVE_AI_MODEL: \${{ secrets.AMAAK_LIVE_AI_MODEL }}
+          AMAAK_LIVE_AI_API_KEY: ${{ secrets.AMAAK_LIVE_AI_API_KEY }}
+          AMAAK_LIVE_AI_BASE_URL: ${{ secrets.AMAAK_LIVE_AI_BASE_URL }}
+          AMAAK_LIVE_AI_MODEL: ${{ secrets.AMAAK_LIVE_AI_MODEL }}
         shell: pwsh
         run: npm run test:remote-ai:live
 
