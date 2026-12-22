@@ -1,0 +1,111 @@
+name: Build AMAAK Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      offline_runtime:
+        description: 'Bundle Ollama and the AI models (about 4 GB, roughly 1 hour)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # The repository holds the source as zip files, not as an unpacked folder.
+      # Use an unpacked amaak-desktop folder if one exists; otherwise unpack the newest Source zip.
+      - name: Locate AMAAK source
+        id: src
+        shell: pwsh
+        run: |
+          $pkg = Get-ChildItem -Path . -Recurse -Filter package.json -ErrorAction SilentlyContinue |
+            Where-Object { $_.DirectoryName -match 'amaak-desktop' -and $_.FullName -notmatch 'node_modules' } |
+            Select-Object -First 1
+          if (-not $pkg) {
+            $zip = Get-ChildItem -Path . -Filter 'AMAAK_Offline_Enterprise_Edition_*_Source.zip' |
+              Sort-Object { [version]($_.BaseName -replace '.*_Edition_([0-9.]+)_Source.*', '$1') } -Descending |
+              Select-Object -First 1
+            if (-not $zip) { throw 'No AMAAK source: no amaak-desktop folder and no Source zip.' }
+            Write-Host "Unpacking $($zip.Name)"
+            Expand-Archive -Path $zip.FullName -DestinationPath "$env:RUNNER_TEMP\amaak-src" -Force
+            $pkg = Get-ChildItem -Path "$env:RUNNER_TEMP\amaak-src" -Recurse -Filter package.json |
+              Where-Object { $_.DirectoryName -match 'amaak-desktop' -and $_.FullName -notmatch 'node_modules' } |
+              Select-Object -First 1
+            if (-not $pkg) { throw 'The zip does not contain amaak-desktop/package.json.' }
+          }
+          Write-Host "Project folder: $($pkg.DirectoryName)"
+          "dir=$($pkg.DirectoryName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        shell: pwsh
+        working-directory: ${{ steps.src.outputs.dir }}
+        run: npm ci
+
+      - name: Run tests
+        shell: pwsh
+        working-directory: ${{ steps.src.outputs.dir }}
+        run: |
+          node tests/rd-engine.test.js
+          node tests/ingredient-intelligence.test.js
+          node tests/knowledge-engine.test.js
+
+      - name: Bundle offline runtime (optional)
+        if: ${{ inputs.offline_runtime == true }}
+        shell: pwsh
+        working-directory: ${{ steps.src.outputs.dir }}
+        env:
+          AMAAK_GENERATION_MODEL: qwen2.5:3b
+          AMAAK_EMBEDDING_MODEL: nomic-embed-text
+        run: npm run prepare:runtime
+
+      - name: Check free disk space
+        shell: pwsh
+        run: Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize
+
+      - name: Build Windows installer
+        shell: pwsh
+        working-directory: ${{ steps.src.outputs.dir }}
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Verify installer exists
+        shell: pwsh
+        working-directory: ${{ steps.src.outputs.dir }}
+        env:
+          OFFLINE: ${{ inputs.offline_runtime }}
+        run: |
+          Write-Host "Contents of dist/ after the build:"
+          if (Test-Path 'dist') { Get-ChildItem 'dist' -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host }
+          else { Write-Host 'dist/ does not exist' }
+          $setup = Get-ChildItem 'dist' -Filter '*.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $setup) { throw 'No .exe was produced in dist/. See the listing above.' }
+          $mb = [math]::Round($setup.Length / 1MB)
+          Write-Host "Found $($setup.Name) ($mb MB)"
+          if ($env:OFFLINE -eq 'true' -and $setup.Length -lt 100MB) { throw "Offline installer is only $mb MB; the runtime was not bundled." }
+
+      - name: Collect installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "$env:GITHUB_WORKSPACE\installer" -Force | Out-Null
+          Copy-Item "${{ steps.src.outputs.dir }}\dist\*.exe" -Destination "$env:GITHUB_WORKSPACE\installer" -Force
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMAAK-Windows-Installer
+          path: installer/*.exe
+          if-no-files-found: error
+          retention-days: 14
