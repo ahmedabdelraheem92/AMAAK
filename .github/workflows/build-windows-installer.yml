@@ -91,9 +91,9 @@ jobs:
         shell: pwsh
         env:
           AMAAK_VERSION: 1.9.1
-          AMAAK_SOURCE_DIR: \${{ github.workspace }}\source\amaak_flv\apps\amaak-desktop
-          AMAAK_OUTPUT_DIR: \${{ github.workspace }}\source\amaak_flv\apps\amaak-desktop\dist-installer
         run: |
+          $env:AMAAK_SOURCE_DIR = Join-Path $env:GITHUB_WORKSPACE 'source\amaak_flv\apps\amaak-desktop'
+          $env:AMAAK_OUTPUT_DIR = Join-Path $env:AMAAK_SOURCE_DIR 'dist-installer'
           New-Item -ItemType Directory -Force -Path $env:AMAAK_OUTPUT_DIR | Out-Null
           & $env:ISCC_PATH /Qp installer/AMAAK.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
