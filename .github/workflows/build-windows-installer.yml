@@ -65,6 +65,53 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+
+      - name: Fix OCR test failure propagation and expose diagnostics
+        shell: pwsh
+        run: |
+          $testPath = 'source/amaak_flv/apps/amaak-desktop/tests/tds-pdf-ocr.electron.js'
+          @'
+          'use strict';
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { app, BrowserWindow } = require('electron');
+          const OCR = require('../tds-ocr');
+          const KnowledgeEngine = require('../knowledge-engine');
+          async function run() {
+            await app.whenReady();
+            const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+            const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name));
+            const rootDir = path.join(__dirname, '..');
+            const textPdf = await OCR.extractPdfPages({ bytes: fixture('tds-text-sample.pdf'), pdfjs, BrowserWindow, app, rootDir, splitPage: KnowledgeEngine.splitPage });
+            assert.equal(textPdf.pageCount, 1);
+            assert.match(textPdf.pages[0].text, /Moisture:\s*4\.5%/);
+            assert.equal(textPdf.pages[0].extraction.method, 'pdf_text_layer');
+            const scanned = await OCR.extractPdfPages({ bytes: fixture('tds-scanned-sample.pdf'), pdfjs, BrowserWindow, app, rootDir, splitPage: KnowledgeEngine.splitPage });
+            assert.equal(scanned.pageCount, 1);
+            assert.equal(scanned.ocrAttempted, 1, 'OCR not attempted: ' + JSON.stringify(scanned.pages[0].extraction));
+            assert.equal(scanned.ocrSucceeded, 1, 'OCR failed: ' + JSON.stringify(scanned.pages[0].extraction));
+            assert.equal(scanned.pages[0].extraction.method, 'tesseract_ocr');
+            assert.match(scanned.pages[0].text, /Sodium/i);
+            assert.match(scanned.pages[0].text, /Moisture/i);
+            assert.ok(scanned.pages[0].extraction.confidence > 0.5);
+            console.log('PDF text and scanned-PDF OCR passed. Confidence=' + scanned.pages[0].extraction.confidence.toFixed(3));
+          }
+          run().then(() => app.exit(0), error => {
+            console.error('FATAL PDF/OCR TEST FAILURE:', error && error.stack || error);
+            app.exit(1);
+          });
+          '@ | Set-Content -LiteralPath $testPath -Encoding utf8
+
+      - name: Exclude AI and OCR runtimes from NSIS payload
+        shell: pwsh
+        run: |
+          $packagePath = 'source/amaak_flv/apps/amaak-desktop/package.json'
+          $p = Get-Content $packagePath -Raw | ConvertFrom-Json
+          $p.build.extraResources = @()
+          $p | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packagePath -Encoding utf8
+          Write-Host 'NSIS will package the app only. Ollama, models and OCR will ship as an adjacent ZIP64 bundle.'
+
       - name: Install locked dependencies
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: npm ci --no-audit --no-fund
@@ -109,49 +156,85 @@ jobs:
 
       - name: Test PDF text extraction and real scanned-PDF OCR
         working-directory: source/amaak_flv/apps/amaak-desktop
-        run: npm run test:tds:pdf-ocr
+        shell: pwsh
+        run: |
+          npm run test:tds:pdf-ocr
+          if ($LASTEXITCODE -ne 0) { throw "PDF/OCR integration failed with exit code $LASTEXITCODE." }
 
-      - name: Build Windows NSIS installer
+      - name: Build compact Windows NSIS application installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: npm run dist:offline
 
-      - name: Verify installer payload
+      - name: Verify compact NSIS installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
           $setup = Get-ChildItem 'dist' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' -ErrorAction Stop | Select-Object -First 1
-          if (-not $setup) { throw 'AMAAK_Offline_Enterprise_Setup.exe was not produced.' }
-          if ($setup.Length -lt 100MB) { throw 'Installer is unexpectedly small; bundled models may be missing.' }
-          if ($setup.Length -ge 4GB) { throw 'Installer exceeds the supported 4 GB single-file size limit.' }
-          Write-Host "Installer: $($setup.FullName), size: $([math]::Round($setup.Length / 1MB, 1)) MB"
-          foreach ($file in @('dist/win-unpacked/resources/runtime/ollama/ollama.exe','dist/win-unpacked/resources/runtime/ocr/tesseract.exe','dist/win-unpacked/resources/runtime/ocr/tessdata/eng.traineddata','dist/win-unpacked/resources/runtime/manifest.json')) {
-            if (!(Test-Path $file)) { throw "Bundled runtime file missing: $file" }
-          }
+          if (-not $setup) { throw 'NSIS setup executable was not produced.' }
+          if ($setup.Length -ge 2GB) { throw 'Core NSIS setup unexpectedly exceeds 2 GB.' }
+          if (Test-Path 'dist/win-unpacked/resources/runtime') { throw 'Runtime was embedded in NSIS. Expected a sidecar runtime bundle.' }
+          Write-Host "Core setup size: $([math]::Round($setup.Length / 1MB, 1)) MB"
 
-      - name: Install and launch Windows application smoke test
+      - name: Create ZIP64 offline runtime bundle and bootstrap installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
-          $setup = (Resolve-Path 'dist/AMAAK_Offline_Enterprise_Setup.exe').Path
+          $dist = (Resolve-Path 'dist').Path
+          $runtimeZip = Join-Path $dist 'AMAAK_AI_OCR_Runtime.zip'
+          if (Test-Path $runtimeZip) { Remove-Item $runtimeZip -Force }
+          tar.exe -a -c -f $runtimeZip -C (Get-Location).Path runtime
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $runtimeZip)) { throw 'ZIP64 runtime archive creation failed.' }
+          $bootstrap = Join-Path $dist 'Install-AMAAK-Offline.ps1'
+          @'
+          param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\AMAAK'))
+          $ErrorActionPreference = 'Stop'
+          $root = $PSScriptRoot
+          $setup = Join-Path $root 'AMAAK_Offline_Enterprise_Setup.exe'
+          $bundle = Join-Path $root 'AMAAK_AI_OCR_Runtime.zip'
+          if (!(Test-Path $setup) -or !(Test-Path $bundle)) { throw 'Keep the setup EXE, runtime ZIP and this script in the same folder.' }
+          $proc = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$InstallDir") -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Core setup failed: $($proc.ExitCode)" }
+          $resources = Join-Path $InstallDir 'resources'
+          New-Item -ItemType Directory -Force -Path $resources | Out-Null
+          tar.exe -x -f $bundle -C $resources
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime extraction failed. Check free disk space and Windows tar.exe.' }
+          $manifestPath = Join-Path $resources 'runtime/manifest.json'
+          if (!(Test-Path $manifestPath)) { throw 'Runtime manifest missing after extraction.' }
+          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+          if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Qwen 2.5 3B missing from runtime archive.' }
+          if (!(Test-Path (Join-Path $resources 'runtime/ollama/ollama.exe')) -or !(Test-Path (Join-Path $resources 'runtime/ocr/tesseract.exe'))) { throw 'Ollama or OCR runtime missing.' }
+          Write-Host "AMAAK offline installation completed at $InstallDir"
+          '@ | Set-Content -LiteralPath $bootstrap -Encoding utf8
+          Write-Host "ZIP64 runtime archive size: $([math]::Round((Get-Item $runtimeZip).Length / 1GB, 2)) GB"
+
+      - name: Install full offline distribution and smoke-test
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          $dist = (Resolve-Path 'dist').Path
           $installDir = Join-Path $env:RUNNER_TEMP 'AMAAK-Install-Smoke'
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
-          $install = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "Silent installation failed with exit code $($install.ExitCode)." }
+          & (Join-Path $dist 'Install-AMAAK-Offline.ps1') -InstallDir $installDir
+          if ($LASTEXITCODE -ne 0) { throw 'Offline bootstrap installer failed.' }
           $appExe = Join-Path $installDir 'AMAAK.exe'
-          if (!(Test-Path $appExe)) { throw "Installed application executable not found at $appExe" }
+          if (!(Test-Path $appExe)) { throw 'Installed AMAAK executable missing.' }
+          foreach ($file in @('resources/runtime/ollama/ollama.exe','resources/runtime/ocr/tesseract.exe','resources/runtime/ocr/tessdata/eng.traineddata','resources/runtime/manifest.json')) {
+            if (!(Test-Path (Join-Path $installDir $file))) { throw "Installed runtime file missing: $file" }
+          }
           $appProcess = Start-Process -FilePath $appExe -ArgumentList @('--disable-gpu') -PassThru
           Start-Sleep -Seconds 20
           $running = Get-Process -Id $appProcess.Id -ErrorAction SilentlyContinue
-          if (-not $running) { throw 'AMAAK process exited during the 20-second startup smoke test.' }
-          Write-Host "AMAAK installed and remained running. PID=$($running.Id), WindowTitle=$($running.MainWindowTitle)"
+          if (-not $running) { throw 'AMAAK exited during startup smoke test.' }
+          Write-Host "AMAAK startup passed. PID=$($running.Id)"
           Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
-          $uninstaller = Join-Path $installDir 'Uninstall AMAAK.exe'
-          if (Test-Path $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait }
 
-      - name: Upload AMAAK 1.9.6 Windows offline installer
+      - name: Upload complete AMAAK 1.9.6 offline distribution
         uses: actions/upload-artifact@v7
         with:
-          name: AMAAK-1.9.6-Windows-Offline-Installer
-          path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Setup.exe
+          name: AMAAK-1.9.6-Windows-Offline-Distribution
+          path: |
+            source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Setup.exe
+            source/amaak_flv/apps/amaak-desktop/dist/AMAAK_AI_OCR_Runtime.zip
+            source/amaak_flv/apps/amaak-desktop/dist/Install-AMAAK-Offline.ps1
           if-no-files-found: error
           retention-days: 14
