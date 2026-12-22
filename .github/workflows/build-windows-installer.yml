@@ -33,6 +33,12 @@ jobs:
             if (!(Test-Path (Join-Path $app $required))) { throw "Source archive is missing required TDS/OCR file: $required. Replace the repository ZIP with the updated source archive." }
           }
 
+      - name: Apply formulation intelligence overlay
+        shell: pwsh
+        run: |
+          node build/apply-formulation-intelligence.js source/amaak_flv/apps/amaak-desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Formulation intelligence source overlay failed.' }
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
