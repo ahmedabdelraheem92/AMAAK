@@ -80,6 +80,23 @@ const pkg = JSON.parse(read('package.json'));
 pkg.scripts['test:formulation-intent'] = 'node tests/formulation-intent.test.js';
 pkg.scripts['test:remote-ai:mock'] = 'node tests/remote-ai.test.js && npm run test:formulation-intent';
 write('package.json', JSON.stringify(pkg, null, 2) + '\n');
+replaceOnce('tests/remote-ai.test.js',
+  "product_name: 'Test dry seasoning', product_category: 'Dry blend', design_rationale: 'Test only', tds_alignment:",
+  "product_name: 'Test dry seasoning', product_category: 'Dry blend', design_rationale: 'Test only', application_guidance: 'Determine the application rate by bench testing.', design_assumptions: ['Test assumption only.'], tds_alignment:");
+const test = [
+"'use strict';",
+"const assert = require('node:assert/strict');",
+"const fs = require('node:fs');",
+"const vm = require('node:vm');",
+"const source = fs.readFileSync(require.resolve('../renderer/js/formulation-intent.js'), 'utf8');",
+"const A = {};",
+"vm.runInNewContext(source, { A });",
+"for (const q of ['Create a cheese sauce powder for water reconstitution', 'Develop a chicken seasoning formula', 'Formulate a dry marinade blend', 'اعمل تركيبة مسحوق صوص جبنة', 'طور خلطة توابل للدجاج', 'صمم تركيبة بودرة']) assert.equal(A.isFormulationRequest(q), true, q);",
+"for (const q of ['Explain what carrageenan does', 'What is modified starch?', 'اشرح وظيفة النشا', 'How to use a seasoning']) assert.equal(A.isFormulationRequest(q), false, q);",
+"console.log('Formulation intent tests passed: 6 positive, 4 negative.');",
+""
+].join('\n');
+write('tests/formulation-intent.test.js', test);
 const test = [
 "'use strict';",
 "const assert = require('node:assert/strict');",
