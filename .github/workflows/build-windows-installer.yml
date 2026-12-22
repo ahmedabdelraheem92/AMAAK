@@ -6,7 +6,7 @@ on:
     paths:
       - 'AMAAK_Offline_Enterprise_Edition_1.9.1_Source*.zip'
       - 'installer/AMAAK.iss'
-      - 'patches/AMAAK_1.9.2_Remote_AI_Overlay.zip.b64'
+      - 'patches/AMAAK_1.9.2_Remote_AI_Overlay.zip'
       - '.github/workflows/build-windows-installer.yml'
 
 permissions:
