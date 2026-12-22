@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'AMAAK_Offline_Enterprise_Edition_1.9.1_Source*.zip'
+      - 'installer/AMAAK.iss'
       - '.github/workflows/build-windows-installer.yml'
 
 permissions:
@@ -69,23 +70,50 @@ jobs:
           if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Generation model is missing' }
           if (!($manifest.models -contains 'nomic-embed-text' -or $manifest.models -contains 'nomic-embed-text:latest')) { throw 'Embedding model is missing' }
 
-      - name: Build Windows NSIS installer
+      - name: Build unpacked Windows application
         working-directory: source/amaak_flv/apps/amaak-desktop
-        run: npm run dist:offline
+        run: npx electron-builder --win --dir
 
-      - name: Verify installer
+      - name: Install Inno Setup compiler
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $candidates = @(
+            "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'Inno Setup compiler (ISCC.exe) was not found after installation.' }
+          "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build single-file offline installer
+        shell: pwsh
+        env:
+          AMAAK_VERSION: 1.9.1
+          AMAAK_SOURCE_DIR: \${{ github.workspace }}\source\amaak_flv\apps\amaak-desktop
+          AMAAK_OUTPUT_DIR: \${{ github.workspace }}\source\amaak_flv\apps\amaak-desktop\dist-installer
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:AMAAK_OUTPUT_DIR | Out-Null
+          & $env:ISCC_PATH /Qp installer/AMAAK.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+      - name: Verify installer and bundled payload
         shell: pwsh
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: |
-          $setup = Get-ChildItem 'dist' -Filter '*.exe' -Recurse -ErrorAction Stop | Select-Object -First 1
-          if (-not $setup) { throw 'No Windows installer EXE was produced.' }
+          $setup = Get-ChildItem 'dist-installer' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' -ErrorAction Stop | Select-Object -First 1
+          if (-not $setup) { throw 'No single-file offline Setup.exe was produced.' }
           Write-Host "Installer: $($setup.FullName), size: $([math]::Round($setup.Length / 1MB, 1)) MB"
           if ($setup.Length -lt 100MB) { throw 'Installer is unexpectedly small. Bundled Ollama/models may be missing.' }
+          if ($setup.Length -ge 4GB) { throw 'Installer reached the Windows 4 GB single-file limit. Do not publish an incomplete or split package.' }
+          if (!(Test-Path 'dist/win-unpacked/resources/runtime/ollama/ollama.exe')) { throw 'Ollama runtime is missing from packaged application.' }
+          if (!(Test-Path 'dist/win-unpacked/resources/runtime/manifest.json')) { throw 'Runtime manifest is missing from packaged application.' }
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: AMAAK-1.9.1-Windows-Offline-Installer
-          path: source/amaak_flv/apps/amaak-desktop/dist/*.exe
+          path: source/amaak_flv/apps/amaak-desktop/dist-installer/AMAAK_Offline_Enterprise_Setup.exe
           if-no-files-found: error
           retention-days: 14
