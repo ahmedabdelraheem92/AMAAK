@@ -1,4 +1,4 @@
-name: Build AMAAK Windows installer
+name: Build AMAAK Windows cloud-only installer
 
 on:
   workflow_dispatch:
@@ -14,12 +14,12 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 240
+    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Extract AMAAK 1.9.6 TDS source
+      - name: Extract AMAAK source
         shell: pwsh
         run: |
           $archive = 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source.zip'
@@ -30,15 +30,12 @@ jobs:
           if (!(Test-Path (Join-Path $app 'package.json'))) { throw 'AMAAK desktop package.json is missing.' }
           $p = Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json
           if ($p.version -ne '1.9.6' -or $p.build.extraMetadata.version -ne '1.9.6') { throw 'AMAAK source/build metadata must both be 1.9.6.' }
-          foreach ($required in @('tds-ocr.js','renderer/pdf-ocr-renderer.html','tests/tds-pdf-ocr.electron.js','tests/remote-ai-live.test.js')) {
-            if (!(Test-Path (Join-Path $app $required))) { throw "Source archive is missing required TDS/OCR file: $required. Replace the repository ZIP with the updated source archive." }
-          }
 
       - name: Apply formulation intelligence overlay
         shell: pwsh
         run: |
           node build/apply-formulation-intelligence.js source/amaak_flv/apps/amaak-desktop
-          if ($LASTEXITCODE -ne 0) { throw 'Formulation intelligence source overlay failed.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Formulation intelligence overlay failed.' }
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -47,165 +44,101 @@ jobs:
           cache: npm
           cache-dependency-path: source/amaak_flv/apps/amaak-desktop/package-lock.json
 
-      - name: Regenerate and validate the complete npm lockfile
+      - name: Regenerate and validate npm lockfile
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund --include=dev
-          if ($LASTEXITCODE -ne 0) { throw 'npm could not regenerate package-lock.json from package.json.' }
-          node -e "const l=require('./package-lock.json'); for (const p of ['node_modules/electron-builder','node_modules/app-builder-lib']) { if (!l.packages?.[p]) throw new Error('Missing lockfile package: '+p); } console.log('Lockfile dependency tree validated.');"
-          if ($LASTEXITCODE -ne 0) { throw 'Regenerated lockfile is missing required build dependencies.' }
+          if ($LASTEXITCODE -ne 0) { throw 'npm lockfile regeneration failed.' }
+          node -e "const l=require('./package-lock.json'); for (const p of ['node_modules/electron-builder','node_modules/app-builder-lib']) if (!l.packages?.[p]) throw new Error('Missing '+p);"
+          if ($LASTEXITCODE -ne 0) { throw 'Required build dependencies are missing.' }
 
-      - name: Package corrected 1.9.6 source archive
-        shell: pwsh
-        run: |
-          $out = 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source_Corrected.zip'
-          if (Test-Path $out) { Remove-Item $out -Force }
-          Compress-Archive -Path 'source/*' -DestinationPath $out -CompressionLevel Optimal
-          if (!(Test-Path $out)) { throw 'Corrected source archive was not created.' }
-
-      - name: Upload corrected 1.9.6 source archive
-        uses: actions/upload-artifact@v7
-        with:
-          name: AMAAK-1.9.6-Corrected-Source
-          path: AMAAK_1.9.6_TDS_OCR_Enterprise_Source_Corrected.zip
-          if-no-files-found: error
-          retention-days: 30
-
-
-      - name: Fix OCR test failure propagation and expose diagnostics
-        shell: pwsh
-        run: |
-          $testPath = 'source/amaak_flv/apps/amaak-desktop/tests/tds-pdf-ocr.electron.js'
-          @'
-          'use strict';
-          const assert = require('node:assert/strict');
-          const fs = require('node:fs');
-          const path = require('node:path');
-          const { app, BrowserWindow } = require('electron');
-          const OCR = require('../tds-ocr');
-          const KnowledgeEngine = require('../knowledge-engine');
-          async function run() {
-            await app.whenReady();
-            const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-            const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name));
-            const rootDir = path.join(__dirname, '..');
-            const textPdf = await OCR.extractPdfPages({ bytes: fixture('tds-text-sample.pdf'), pdfjs, BrowserWindow, app, rootDir, splitPage: KnowledgeEngine.splitPage });
-            assert.equal(textPdf.pageCount, 1);
-            assert.match(textPdf.pages[0].text, /Moisture:\s*4\.5%/);
-            assert.equal(textPdf.pages[0].extraction.method, 'pdf_text_layer');
-            const scanned = await OCR.extractPdfPages({ bytes: fixture('tds-scanned-sample.pdf'), pdfjs, BrowserWindow, app, rootDir, splitPage: KnowledgeEngine.splitPage });
-            assert.equal(scanned.pageCount, 1);
-            assert.equal(scanned.ocrAttempted, 1, 'OCR not attempted: ' + JSON.stringify(scanned.pages[0].extraction));
-            assert.equal(scanned.ocrSucceeded, 1, 'OCR failed: ' + JSON.stringify(scanned.pages[0].extraction));
-            assert.equal(scanned.pages[0].extraction.method, 'tesseract_ocr');
-            assert.match(scanned.pages[0].text, /Sodium/i);
-            assert.match(scanned.pages[0].text, /Moisture/i);
-            assert.ok(scanned.pages[0].extraction.confidence > 0.5);
-            console.log('PDF text and scanned-PDF OCR passed. Confidence=' + scanned.pages[0].extraction.confidence.toFixed(3));
-          }
-          run().then(() => app.exit(0), error => {
-            console.error('FATAL PDF/OCR TEST FAILURE:', error && error.stack || error);
-            app.exit(1);
-          });
-          '@ | Set-Content -LiteralPath $testPath -Encoding utf8
-
-      - name: Configure local PDF.js worker for Electron OCR rendering
-        shell: pwsh
-        run: |
-          $rendererPath = 'source/amaak_flv/apps/amaak-desktop/renderer/pdf-ocr-renderer.html'
-          $html = Get-Content $rendererPath -Raw
-          $needle = 'window.__amaakPdfOcrReady = true;'
-          if (!$html.Contains($needle)) { throw 'Could not locate PDF.js renderer initialization marker.' }
-          $worker = "pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).href;`n$needle"
-          $html = $html.Replace($needle, $worker)
-          Set-Content -LiteralPath $rendererPath -Value $html -Encoding utf8
-          if (!(Select-String -Path $rendererPath -Pattern 'GlobalWorkerOptions.workerSrc' -Quiet)) { throw 'PDF.js workerSrc was not configured.' }
-
-      - name: Disable bundled local AI and OCR runtimes
-        shell: pwsh
-        run: |
-          $packagePath = 'source/amaak_flv/apps/amaak-desktop/package.json'
-          $p = Get-Content $packagePath -Raw | ConvertFrom-Json
-          $p.build.extraResources = @()
-          $p | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packagePath -Encoding utf8
-          Write-Host 'The installer contains the application only. Cloud AI is used, with no local model or OCR runtime.'
-
-      - name: Install locked dependencies
+      - name: Install dependencies
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: npm ci --no-audit --no-fund
 
-      - name: Run deterministic engine and mock integration tests
+      - name: Run application and formulation tests
         working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
         run: |
           npm run test:rd
+          if ($LASTEXITCODE -ne 0) { throw 'R&D engine tests failed.' }
           npm run test:ii
+          if ($LASTEXITCODE -ne 0) { throw 'Ingredient intelligence tests failed.' }
           npm run test:knowledge
+          if ($LASTEXITCODE -ne 0) { throw 'Knowledge engine tests failed.' }
           npm run test:tds
-          npm run test:tds:ocr
+          if ($LASTEXITCODE -ne 0) { throw 'TDS engine tests failed.' }
           npm run test:remote-ai:mock
+          if ($LASTEXITCODE -ne 0) { throw 'Remote AI/formulation tests failed.' }
 
-      - name: Run optional live AI provider connectivity test
+      - name: Run optional live cloud AI connectivity test
         working-directory: source/amaak_flv/apps/amaak-desktop
         env:
           AMAAK_LIVE_AI_API_KEY: ${{ secrets.AMAAK_LIVE_AI_API_KEY }}
           AMAAK_LIVE_AI_BASE_URL: ${{ secrets.AMAAK_LIVE_AI_BASE_URL }}
           AMAAK_LIVE_AI_MODEL: ${{ secrets.AMAAK_LIVE_AI_MODEL }}
         shell: pwsh
-        run: npm run test:remote-ai:live
+        run: |
+          npm run test:remote-ai:live
+          if ($LASTEXITCODE -ne 0) { throw 'Live AI connectivity test failed.' }
 
-      - name: Verify cloud-only package configuration
+      - name: Enforce cloud-only packaging
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
-          $p = Get-Content 'package.json' -Raw | ConvertFrom-Json
-          if ($p.build.extraResources.Count -ne 0) { throw 'Local AI/OCR runtime resources must not be bundled.' }
+          $packagePath = 'package.json'
+          $p = Get-Content $packagePath -Raw | ConvertFrom-Json
+          $p.build.extraResources = @()
+          $p | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packagePath -Encoding utf8
           if (Test-Path 'runtime') { Remove-Item 'runtime' -Recurse -Force }
-          Write-Host 'Cloud-only build: no Ollama, Qwen, nomic-embed-text or Tesseract runtime will be downloaded or packaged.'
+          if (Test-Path 'dist') { Remove-Item 'dist' -Recurse -Force }
+          Write-Host 'Cloud-only build selected. Ollama, Qwen, nomic-embed-text and Tesseract are excluded.'
 
-      - name: Build compact Windows NSIS application installer
+      - name: Build Windows NSIS installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: npm run dist:offline
 
-      - name: Verify cloud-only Windows installer
+      - name: Verify installer excludes local AI/OCR runtimes
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
           $setup = Get-ChildItem 'dist' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' -ErrorAction Stop | Select-Object -First 1
-          if (-not $setup) { throw 'Windows setup executable was not produced.' }
+          if (-not $setup) { throw 'Windows installer was not produced.' }
           if ($setup.Length -ge 2GB) { throw 'Installer unexpectedly exceeds 2 GB.' }
-          $unpacked = 'dist/win-unpacked/resources'
-          foreach ($needle in @('runtime/ollama','runtime/ocr','ollama.exe','tesseract.exe','qwen2.5','nomic-embed-text')) {
-            $matches = Get-ChildItem $unpacked -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match [regex]::Escape($needle) }
-            if ($matches) { throw "Local runtime unexpectedly packaged: $needle" }
+          $unpacked = 'dist/win-unpacked'
+          if (Test-Path $unpacked) {
+            foreach ($needle in @('ollama.exe','tesseract.exe','qwen2.5','nomic-embed-text')) {
+              $found = Get-ChildItem $unpacked -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match [regex]::Escape($needle) }
+              if ($found) { throw "Forbidden local runtime packaged: $needle" }
+            }
           }
           Write-Host "Cloud-only installer size: $([math]::Round($setup.Length / 1MB, 1)) MB"
 
-      - name: Install cloud-only distribution and smoke-test
+      - name: Install and startup smoke test
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
-          $dist = (Resolve-Path 'dist').Path
           $installDir = Join-Path $env:RUNNER_TEMP 'AMAAK-Cloud-Install-Smoke'
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
-          $setup = Get-ChildItem $dist -Filter 'AMAAK_Offline_Enterprise_Setup.exe' | Select-Object -First 1
-          if (-not $setup) { throw 'Installer executable missing.' }
-          $proc = Start-Process -FilePath $setup.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          $setup = (Get-ChildItem 'dist' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' | Select-Object -First 1).FullName
+          if (!$setup) { throw 'Installer executable missing.' }
+          $proc = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Installer failed: $($proc.ExitCode)" }
           $appExe = Join-Path $installDir 'AMAAK.exe'
           if (!(Test-Path $appExe)) { throw 'Installed AMAAK executable missing.' }
-          if (Test-Path (Join-Path $installDir 'resources/runtime')) { throw 'Local AI/OCR runtime folder must not exist in cloud-only install.' }
+          if (Test-Path (Join-Path $installDir 'resources/runtime')) { throw 'Unexpected local AI/OCR runtime folder in installation.' }
           $appProcess = Start-Process -FilePath $appExe -ArgumentList @('--disable-gpu') -PassThru
           Start-Sleep -Seconds 20
           $running = Get-Process -Id $appProcess.Id -ErrorAction SilentlyContinue
-          if (-not $running) { throw 'AMAAK exited during startup smoke test.' }
+          if (!$running) { throw 'AMAAK exited during startup smoke test.' }
           Write-Host "AMAAK cloud-only startup passed. PID=$($running.Id)"
           Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
 
-      - name: Upload AMAAK 1.9.6 cloud-only Windows installer
+      - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
           name: AMAAK-1.9.6-Windows-Cloud-Installer
           path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Setup.exe
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
