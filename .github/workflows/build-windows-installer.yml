@@ -6,6 +6,7 @@ on:
     paths:
       - 'AMAAK_Offline_Enterprise_Edition_1.9.1_Source*.zip'
       - 'installer/AMAAK.iss'
+      - 'patches/AMAAK_1.9.2_Remote_AI_Overlay.zip.b64'
       - '.github/workflows/build-windows-installer.yml'
 
 permissions:
@@ -33,13 +34,22 @@ jobs:
         with:
           node-version: 22
 
+      - name: Apply cloud AI and live web research overlay
+        shell: pwsh
+        run: |
+          $encoded = Get-Content 'patches/AMAAK_1.9.2_Remote_AI_Overlay.zip.b64' -Raw
+          $overlayZip = Join-Path $env:RUNNER_TEMP 'amaak-remote-ai-overlay.zip'
+          [IO.File]::WriteAllBytes($overlayZip, [Convert]::FromBase64String($encoded))
+          Expand-Archive -LiteralPath $overlayZip -DestinationPath 'patches/overlay' -Force
+          node patches/overlay/apply-overlay.js (Join-Path $env:GITHUB_WORKSPACE 'source\amaak_flv\apps\amaak-desktop')
+
       - name: Align package version
         shell: pwsh
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: |
           $p = Get-Content 'package.json' -Raw | ConvertFrom-Json
-          $p.version = '1.9.1'
-          $p.build.extraMetadata.version = '1.9.1'
+          $p.version = '1.9.2'
+          $p.build.extraMetadata.version = '1.9.2'
           $p | ConvertTo-Json -Depth 100 | Set-Content 'package.json' -Encoding utf8
 
       - name: Install dependencies
@@ -52,6 +62,7 @@ jobs:
           npm run test:rd
           npm run test:ii
           npm run test:knowledge
+          npm run test:remote-ai
 
       - name: Download Ollama and prepare offline models
         working-directory: source/amaak_flv/apps/amaak-desktop
@@ -114,7 +125,7 @@ jobs:
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: AMAAK-1.9.1-Windows-Offline-Installer
+          name: AMAAK-1.9.2-Windows-Offline-Installer
           path: source/amaak_flv/apps/amaak-desktop/dist-installer/AMAAK_Offline_Enterprise_Setup.exe
           if-no-files-found: error
           retention-days: 14
