@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source.zip'
+      - '.github/workflows/build-windows-installer.yml'
 
 permissions:
   contents: read
@@ -38,6 +39,31 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: source/amaak_flv/apps/amaak-desktop/package-lock.json
+
+      - name: Regenerate and validate the complete npm lockfile
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --include=dev
+          if ($LASTEXITCODE -ne 0) { throw 'npm could not regenerate package-lock.json from package.json.' }
+          node -e "const l=require('./package-lock.json'); for (const p of ['node_modules/electron-builder','node_modules/app-builder-lib']) { if (!l.packages?.[p]) throw new Error('Missing lockfile package: '+p); } console.log('Lockfile dependency tree validated.');"
+          if ($LASTEXITCODE -ne 0) { throw 'Regenerated lockfile is missing required build dependencies.' }
+
+      - name: Package corrected 1.9.6 source archive
+        shell: pwsh
+        run: |
+          $out = 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source_Corrected.zip'
+          if (Test-Path $out) { Remove-Item $out -Force }
+          Compress-Archive -Path 'source/*' -DestinationPath $out -CompressionLevel Optimal
+          if (!(Test-Path $out)) { throw 'Corrected source archive was not created.' }
+
+      - name: Upload corrected 1.9.6 source archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: AMAAK-1.9.6-Corrected-Source
+          path: AMAAK_1.9.6_TDS_OCR_Enterprise_Source_Corrected.zip
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Install locked dependencies
         working-directory: source/amaak_flv/apps/amaak-desktop
