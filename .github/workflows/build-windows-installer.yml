@@ -122,14 +122,14 @@ jobs:
           Set-Content -LiteralPath $rendererPath -Value $html -Encoding utf8
           if (!(Select-String -Path $rendererPath -Pattern 'GlobalWorkerOptions.workerSrc' -Quiet)) { throw 'PDF.js workerSrc was not configured.' }
 
-      - name: Exclude AI and OCR runtimes from NSIS payload
+      - name: Disable bundled local AI and OCR runtimes
         shell: pwsh
         run: |
           $packagePath = 'source/amaak_flv/apps/amaak-desktop/package.json'
           $p = Get-Content $packagePath -Raw | ConvertFrom-Json
           $p.build.extraResources = @()
           $p | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packagePath -Encoding utf8
-          Write-Host 'NSIS will package the app only. Ollama, models and OCR will ship as an adjacent ZIP64 bundle.'
+          Write-Host 'The installer contains the application only. Cloud AI is used, with no local model or OCR runtime.'
 
       - name: Install locked dependencies
         working-directory: source/amaak_flv/apps/amaak-desktop
@@ -154,7 +154,15 @@ jobs:
         shell: pwsh
         run: npm run test:remote-ai:live
 
-      - name: Download Ollama models and bundled Tesseract OCR runtime
+      - name: Verify cloud-only package configuration
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          $p = Get-Content 'package.json' -Raw | ConvertFrom-Json
+          if ($p.build.extraResources.Count -ne 0) { throw 'Local AI/OCR runtime resources must not be bundled.' }
+          if (Test-Path 'runtime') { Remove-Item 'runtime' -Recurse -Force }
+          Write-Host 'Cloud-only build: no Ollama, Qwen, nomic-embed-text or Tesseract runtime will be downloaded or packaged.'
+
         working-directory: source/amaak_flv/apps/amaak-desktop
         env:
           AMAAK_GENERATION_MODEL: qwen2.5:3b
@@ -173,87 +181,49 @@ jobs:
           if (!($manifest.models -contains 'nomic-embed-text' -or $manifest.models -contains 'nomic-embed-text:latest')) { throw 'nomic-embed-text model is missing.' }
           if ($manifest.ocr.engine -ne 'tesseract' -or $manifest.ocr.version -ne '5.5.3.20260724') { throw 'OCR runtime manifest is invalid.' }
 
-      - name: Test PDF text extraction and real scanned-PDF OCR
-        working-directory: source/amaak_flv/apps/amaak-desktop
-        shell: pwsh
-        run: |
-          npm run test:tds:pdf-ocr
-          if ($LASTEXITCODE -ne 0) { throw "PDF/OCR integration failed with exit code $LASTEXITCODE." }
-
       - name: Build compact Windows NSIS application installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: npm run dist:offline
 
-      - name: Verify compact NSIS installer
+      - name: Verify cloud-only Windows installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
           $setup = Get-ChildItem 'dist' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' -ErrorAction Stop | Select-Object -First 1
-          if (-not $setup) { throw 'NSIS setup executable was not produced.' }
-          if ($setup.Length -ge 2GB) { throw 'Core NSIS setup unexpectedly exceeds 2 GB.' }
-          if (Test-Path 'dist/win-unpacked/resources/runtime') { throw 'Runtime was embedded in NSIS. Expected a sidecar runtime bundle.' }
-          Write-Host "Core setup size: $([math]::Round($setup.Length / 1MB, 1)) MB"
+          if (-not $setup) { throw 'Windows setup executable was not produced.' }
+          if ($setup.Length -ge 2GB) { throw 'Installer unexpectedly exceeds 2 GB.' }
+          $unpacked = 'dist/win-unpacked/resources'
+          foreach ($needle in @('runtime/ollama','runtime/ocr','ollama.exe','tesseract.exe','qwen2.5','nomic-embed-text')) {
+            $matches = Get-ChildItem $unpacked -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match [regex]::Escape($needle) }
+            if ($matches) { throw "Local runtime unexpectedly packaged: $needle" }
+          }
+          Write-Host "Cloud-only installer size: $([math]::Round($setup.Length / 1MB, 1)) MB"
 
-      - name: Create ZIP64 offline runtime bundle and bootstrap installer
+      - name: Install cloud-only distribution and smoke-test
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
           $dist = (Resolve-Path 'dist').Path
-          $runtimeZip = Join-Path $dist 'AMAAK_AI_OCR_Runtime.zip'
-          if (Test-Path $runtimeZip) { Remove-Item $runtimeZip -Force }
-          tar.exe -a -c -f $runtimeZip -C (Get-Location).Path runtime
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path $runtimeZip)) { throw 'ZIP64 runtime archive creation failed.' }
-          $bootstrap = Join-Path $dist 'Install-AMAAK-Offline.ps1'
-          @'
-          param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\AMAAK'))
-          $ErrorActionPreference = 'Stop'
-          $root = $PSScriptRoot
-          $setup = Join-Path $root 'AMAAK_Offline_Enterprise_Setup.exe'
-          $bundle = Join-Path $root 'AMAAK_AI_OCR_Runtime.zip'
-          if (!(Test-Path $setup) -or !(Test-Path $bundle)) { throw 'Keep the setup EXE, runtime ZIP and this script in the same folder.' }
-          $proc = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$InstallDir") -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { throw "Core setup failed: $($proc.ExitCode)" }
-          $resources = Join-Path $InstallDir 'resources'
-          New-Item -ItemType Directory -Force -Path $resources | Out-Null
-          tar.exe -x -f $bundle -C $resources
-          if ($LASTEXITCODE -ne 0) { throw 'Runtime extraction failed. Check free disk space and Windows tar.exe.' }
-          $manifestPath = Join-Path $resources 'runtime/manifest.json'
-          if (!(Test-Path $manifestPath)) { throw 'Runtime manifest missing after extraction.' }
-          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
-          if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Qwen 2.5 3B missing from runtime archive.' }
-          if (!(Test-Path (Join-Path $resources 'runtime/ollama/ollama.exe')) -or !(Test-Path (Join-Path $resources 'runtime/ocr/tesseract.exe'))) { throw 'Ollama or OCR runtime missing.' }
-          Write-Host "AMAAK offline installation completed at $InstallDir"
-          '@ | Set-Content -LiteralPath $bootstrap -Encoding utf8
-          Write-Host "ZIP64 runtime archive size: $([math]::Round((Get-Item $runtimeZip).Length / 1GB, 2)) GB"
-
-      - name: Install full offline distribution and smoke-test
-        working-directory: source/amaak_flv/apps/amaak-desktop
-        shell: pwsh
-        run: |
-          $dist = (Resolve-Path 'dist').Path
-          $installDir = Join-Path $env:RUNNER_TEMP 'AMAAK-Install-Smoke'
+          $installDir = Join-Path $env:RUNNER_TEMP 'AMAAK-Cloud-Install-Smoke'
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
-          & (Join-Path $dist 'Install-AMAAK-Offline.ps1') -InstallDir $installDir
-          if ($LASTEXITCODE -ne 0) { throw 'Offline bootstrap installer failed.' }
+          $setup = Get-ChildItem $dist -Filter 'AMAAK_Offline_Enterprise_Setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Installer executable missing.' }
+          $proc = Start-Process -FilePath $setup.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Installer failed: $($proc.ExitCode)" }
           $appExe = Join-Path $installDir 'AMAAK.exe'
           if (!(Test-Path $appExe)) { throw 'Installed AMAAK executable missing.' }
-          foreach ($file in @('resources/runtime/ollama/ollama.exe','resources/runtime/ocr/tesseract.exe','resources/runtime/ocr/tessdata/eng.traineddata','resources/runtime/manifest.json')) {
-            if (!(Test-Path (Join-Path $installDir $file))) { throw "Installed runtime file missing: $file" }
-          }
+          if (Test-Path (Join-Path $installDir 'resources/runtime')) { throw 'Local AI/OCR runtime folder must not exist in cloud-only install.' }
           $appProcess = Start-Process -FilePath $appExe -ArgumentList @('--disable-gpu') -PassThru
           Start-Sleep -Seconds 20
           $running = Get-Process -Id $appProcess.Id -ErrorAction SilentlyContinue
           if (-not $running) { throw 'AMAAK exited during startup smoke test.' }
-          Write-Host "AMAAK startup passed. PID=$($running.Id)"
+          Write-Host "AMAAK cloud-only startup passed. PID=$($running.Id)"
           Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
 
-      - name: Upload complete AMAAK 1.9.6 offline distribution
+      - name: Upload AMAAK 1.9.6 cloud-only Windows installer
         uses: actions/upload-artifact@v7
         with:
-          name: AMAAK-1.9.6-Windows-Offline-Distribution
-          path: |
-            source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Setup.exe
-            source/amaak_flv/apps/amaak-desktop/dist/AMAAK_AI_OCR_Runtime.zip
-            source/amaak_flv/apps/amaak-desktop/dist/Install-AMAAK-Offline.ps1
+          name: AMAAK-1.9.6-Windows-Cloud-Installer
+          path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Setup.exe
           if-no-files-found: error
           retention-days: 14
