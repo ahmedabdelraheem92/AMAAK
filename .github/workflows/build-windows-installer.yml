@@ -163,24 +163,6 @@ jobs:
           if (Test-Path 'runtime') { Remove-Item 'runtime' -Recurse -Force }
           Write-Host 'Cloud-only build: no Ollama, Qwen, nomic-embed-text or Tesseract runtime will be downloaded or packaged.'
 
-        working-directory: source/amaak_flv/apps/amaak-desktop
-        env:
-          AMAAK_GENERATION_MODEL: qwen2.5:3b
-          AMAAK_EMBEDDING_MODEL: nomic-embed-text
-        run: npm run prepare:runtime
-
-      - name: Verify bundled offline runtimes
-        working-directory: source/amaak_flv/apps/amaak-desktop
-        shell: pwsh
-        run: |
-          $manifest = Get-Content 'runtime/manifest.json' -Raw | ConvertFrom-Json
-          if (!(Test-Path 'runtime/ollama/ollama.exe')) { throw 'Bundled Ollama executable is missing.' }
-          if (!(Test-Path 'runtime/ocr/tesseract.exe')) { throw 'Bundled Tesseract executable is missing.' }
-          if (!(Test-Path 'runtime/ocr/tessdata/eng.traineddata')) { throw 'Bundled Tesseract English data is missing.' }
-          if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Qwen 2.5 3B model is missing.' }
-          if (!($manifest.models -contains 'nomic-embed-text' -or $manifest.models -contains 'nomic-embed-text:latest')) { throw 'nomic-embed-text model is missing.' }
-          if ($manifest.ocr.engine -ne 'tesseract' -or $manifest.ocr.version -ne '5.5.3.20260724') { throw 'OCR runtime manifest is invalid.' }
-
       - name: Build compact Windows NSIS application installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: npm run dist:offline
