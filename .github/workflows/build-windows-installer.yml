@@ -5,7 +5,6 @@ on:
   push:
     paths:
       - 'AMAAK_1.9.5_TDS_Reverse_Engineering_Source.zip'
-      - 'AMAAK_1.9.5_TDS_OCR_CI_Patch.zip'
       - '.github/workflows/build-windows-installer.yml'
 
 permissions:
@@ -19,29 +18,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Extract AMAAK 1.9.5 source
+      - name: Extract AMAAK 1.9.5 TDS source
         shell: pwsh
         run: |
           $archive = 'AMAAK_1.9.5_TDS_Reverse_Engineering_Source.zip'
           if (!(Test-Path $archive)) { throw "Required source archive not found: $archive" }
           New-Item -ItemType Directory -Force -Path source | Out-Null
           Expand-Archive -LiteralPath $archive -DestinationPath source -Force
-          if (!(Test-Path 'source/amaak_flv/apps/amaak-desktop/package.json')) { throw 'AMAAK 1.9.5 desktop package.json is missing.' }
-          $version = (Get-Content 'source/amaak_flv/apps/amaak-desktop/package.json' -Raw | ConvertFrom-Json).version
-          if ($version -ne '1.9.5') { throw "Expected AMAAK 1.9.5 source, found $version" }
-
-      - name: Apply TDS OCR and CI hardening patch
-        shell: pwsh
-        run: |
-          $patch = 'AMAAK_1.9.5_TDS_OCR_CI_Patch.zip'
-          if (!(Test-Path $patch)) { throw "Required source patch not found: $patch. Upload the matching patch archive before building." }
-          Expand-Archive -LiteralPath $patch -DestinationPath source -Force
           $app = 'source/amaak_flv/apps/amaak-desktop'
-          foreach ($required in @('tds-ocr.js','renderer/pdf-ocr-renderer.html','tests/tds-pdf-ocr.electron.js','tests/remote-ai-live.test.js')) {
-            if (!(Test-Path (Join-Path $app $required))) { throw "Patch file missing after extraction: $required" }
-          }
+          if (!(Test-Path (Join-Path $app 'package.json'))) { throw 'AMAAK desktop package.json is missing.' }
           $p = Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json
-          if ($p.version -ne '1.9.5' -or $p.build.extraMetadata.version -ne '1.9.5') { throw 'Package version metadata is inconsistent.' }
+          if ($p.version -ne '1.9.5' -or $p.build.extraMetadata.version -ne '1.9.5') { throw 'AMAAK source/build metadata must both be 1.9.5.' }
+          foreach ($required in @('tds-ocr.js','renderer/pdf-ocr-renderer.html','tests/tds-pdf-ocr.electron.js','tests/remote-ai-live.test.js')) {
+            if (!(Test-Path (Join-Path $app $required))) { throw "Source archive is missing required TDS/OCR file: $required. Replace the repository ZIP with the updated source archive." }
+          }
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
