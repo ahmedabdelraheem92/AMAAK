@@ -5,7 +5,7 @@ on:
   push:
     paths:
       - 'AMAAK_Offline_Enterprise_Edition_1.9.1_Source*.zip'
-      - 'patches/AMAAK_1.9.3_Cloud_Formula_Engine_Overlay.zip'
+      - 'AMAAK_1.9.3_Cloud_Formula_Engine_Overlay.zip'
 
 permissions:
   contents: read
@@ -35,18 +35,18 @@ jobs:
       - name: Apply cloud AI and live web research overlay
         shell: pwsh
         run: |
-          $overlayZip = 'patches/AMAAK_1.9.3_Cloud_Formula_Engine_Overlay.zip'
-          if (!(Test-Path $overlayZip)) { throw 'Upload the AMAAK 1.9.2 overlay ZIP to patches/ before building.' }
-          Expand-Archive -LiteralPath $overlayZip -DestinationPath 'patches/overlay' -Force
-          node patches/overlay/apply-overlay.js (Join-Path $env:GITHUB_WORKSPACE 'source\amaak_flv\apps\amaak-desktop')
+          $overlayZip = 'AMAAK_1.9.3_Cloud_Formula_Engine_Overlay.zip'
+          if (!(Test-Path $overlayZip)) { throw 'AMAAK 1.9.3 Cloud Formula Engine overlay ZIP was not found in repository root.' }
+          Expand-Archive -LiteralPath $overlayZip -DestinationPath 'overlay' -Force
+          node overlay/apply-overlay.js (Join-Path $env:GITHUB_WORKSPACE 'source\amaak_flv\apps\amaak-desktop')
 
       - name: Align package version
         shell: pwsh
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: |
           $p = Get-Content 'package.json' -Raw | ConvertFrom-Json
-          $p.version = '1.9.2'
-          $p.build.extraMetadata.version = '1.9.2'
+          $p.version = '1.9.3'
+          $p.build.extraMetadata.version = '1.9.3'
           $p | ConvertTo-Json -Depth 100 | Set-Content 'package.json' -Encoding utf8
 
       - name: Install dependencies
