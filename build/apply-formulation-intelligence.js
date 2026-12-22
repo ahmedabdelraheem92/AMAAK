@@ -99,3 +99,5 @@ const test = [
 write('tests/formulation-intent.test.js', test);
 
 console.log('Applied AMAAK formulation-intelligence overlay.');
+
+// Cloud-only distribution: no bundled Ollama, local models, or Tesseract runtime.
