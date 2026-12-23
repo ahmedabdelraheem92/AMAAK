@@ -337,7 +337,7 @@ patchOnce('remote-ai.js',
   "const tds = payload.tdsAnalysis && ['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload.tdsAnalysis.schema) ? payload.tdsAnalysis : null;\n      const gcms = payload.gcmsAnalysis?.schema === 'amaak.gcms-analysis.v1' ? payload.gcmsAnalysis : null;");
 patchOnce('remote-ai.js',
   "const safeFields = (tds.fields || []).filter(f => f && f.status === 'confirmed_in_document'",
-  "const safeFields = (tds.fields || []).filter(f => f && ['review_required', 'confirmed_by_reviewer'].includes(f.status)");
+  "const safeFields = (tds.fields || []).filter(f => f && ['review_required', 'confirmed_by_reviewer', 'confirmed_in_document'].includes(f.status)");
 const tick = String.fromCharCode(96);
 const cloudPromptEscaped = "const prompt = " + tick + "PRODUCT BRIEF:\\n${brief}";
 const cloudPromptPhysical = ['const prompt = ' + tick + 'PRODUCT BRIEF:', '${brief}'].join('\n');
