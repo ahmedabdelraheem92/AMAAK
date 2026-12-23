@@ -209,7 +209,7 @@ patchOnce('main.js',
   "'About AMAAK': 'عن عطار' };",
   "'About AMAAK': 'عن عطار', 'Flavour & Aroma Lab': 'مختبر النكهات والروائح' };");
 patchOnce('main.js',
-  "['Bench', 'bench' ], [ 'My formulas', 'formulas' ], [ 'Spice atlas', 'atlas' ],",
+  "[ 'Bench', 'bench' ], [ 'My formulas', 'formulas' ], [ 'Spice atlas', 'atlas' ],",
   "['Bench', 'bench' ], [ 'My formulas', 'formulas' ], [ 'Spice atlas', 'atlas' ], [ 'Flavour & Aroma Lab', 'flavour-lab' ],");
 patchOnce('renderer/index.html',
   '<script src="js/ai-routing.js"></script>',
