@@ -306,7 +306,7 @@ jobs:
         run: |
           $packagePath = 'source/amaak_flv/apps/amaak-desktop/package.json'
           $p = Get-Content $packagePath -Raw | ConvertFrom-Json
-          $p.build.extraResources = @(@{ from='vendor/siwc-local'; to='siwc-local'; filter=@('dist/**/*','node_modules/**/*','package.json','LICENSE') })
+          $p.build.extraResources = @(@{ from='vendor/siwc-local'; to='siwc-local' })
           $p | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packagePath -Encoding utf8
           Write-Host 'NSIS will package the app only. Ollama, models and OCR will ship as an adjacent ZIP64 bundle.'
 
