@@ -7,6 +7,7 @@ on:
       - 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source.zip'
       - 'build/apply-formulation-intelligence.js'
       - 'build/apply-python-toolkit.js'
+      - 'build/apply-siwc.js'
       - 'build/python/**'
       - '.github/workflows/build-windows-installer.yml'
 
@@ -48,6 +49,40 @@ jobs:
           node build/apply-python-toolkit.js source/amaak_flv/apps/amaak-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Python R&D Toolkit integration overlay failed.' }
           if (!(Test-Path 'source/amaak_flv/amaak/desktop_bridge.py')) { throw 'Python desktop bridge was not copied into the toolkit package.' }
+
+      - name: Fetch and pin official OpenAI Sign in with ChatGPT DevKit
+        shell: pwsh
+        run: |
+          $devkit = Join-Path $env:RUNNER_TEMP 'sign-in-with-chatgpt-devkit'
+          git clone --filter=blob:none --no-checkout https://github.com/openai/sign-in-with-chatgpt-devkit.git $devkit
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the official OpenAI Sign in with ChatGPT DevKit.' }
+          git -C $devkit checkout --detach 0a36fefeb913055c8c7a1a29b63d82b96b2e841a
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the pinned OpenAI DevKit revision.' }
+          $vendor = 'source/amaak_flv/apps/amaak-desktop/vendor/siwc-local'
+          New-Item -ItemType Directory -Force -Path (Split-Path $vendor) | Out-Null
+          Copy-Item -Recurse -Force (Join-Path $devkit 'packages/local') $vendor
+          Set-Content -LiteralPath (Join-Path $vendor 'UPSTREAM_COMMIT') -Value '0a36fefeb913055c8c7a1a29b63d82b96b2e841a' -Encoding ascii
+          if (!(Test-Path (Join-Path $vendor 'LICENSE'))) { throw 'OpenAI DevKit license file is missing.' }
+          node build/apply-siwc.js source/amaak_flv/apps/amaak-desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Sign in with ChatGPT integration overlay failed.' }
+
+      - name: Validate Sign in with ChatGPT Electron integration
+        shell: pwsh
+        run: |
+          $app = 'source/amaak_flv/apps/amaak-desktop'
+          foreach ($file in @('remote-ai.js','preload.js','renderer/js/remote-ai.js','scripts/build-siwc.js','tests/siwc-bridge.test.js','tests/siwc-electron-smoke.js')) {
+            node --check (Join-Path $app $file)
+            if ($LASTEXITCODE -ne 0) { throw "Sign in with ChatGPT syntax check failed: $file" }
+          }
+          $index = Get-Content (Join-Path $app 'renderer/index.html') -Raw
+          $remote = Get-Content (Join-Path $app 'remote-ai.js') -Raw
+          $preload = Get-Content (Join-Path $app 'preload.js') -Raw
+          foreach ($marker in @('id="chatgptSignIn"','id="chatgptDisconnect"','id="chatgptModelSelect"','value="chatgpt"')) {
+            if (!$index.Contains($marker)) { throw "ChatGPT account UI marker missing: $marker" }
+          }
+          if (!$remote.Contains("import('@siwc/local')") -or !$remote.Contains("client.streamResponse") -or !$preload.Contains('chatGPTSignIn')) { throw 'ChatGPT SDK/provider IPC bridge is incomplete.' }
+          if (!(Test-Path (Join-Path $app 'vendor/siwc-local/src/index.ts'))) { throw 'Pinned official SIWC SDK source is missing.' }
+          Write-Host 'Sign in with ChatGPT UI, SDK integration, secure IPC and renderer syntax validated.'
 
       - name: Validate Python Toolkit Electron integration
         shell: pwsh
@@ -269,6 +304,23 @@ jobs:
       - name: Install locked dependencies
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: npm ci --no-audit --no-fund
+
+      - name: Build and test the pinned OpenAI Sign in with ChatGPT SDK
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          npm run build:siwc
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned OpenAI SIWC SDK TypeScript build failed.' }
+          npm run test:siwc
+          if ($LASTEXITCODE -ne 0) { throw 'OpenAI SIWC SDK and disconnected IPC tests failed.' }
+          if (!(Test-Path 'node_modules/@siwc/local/dist/index.js')) { throw 'Compiled @siwc/local runtime package is missing.' }
+
+      - name: Test Windows DPAPI and offline Sign in with ChatGPT startup
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          npx electron tests/siwc-electron-smoke.js
+          if ($LASTEXITCODE -ne 0) { throw 'Windows DPAPI / offline SIWC Electron smoke test failed.' }
 
       - name: Run deterministic engine and mock integration tests
         working-directory: source/amaak_flv/apps/amaak-desktop
