@@ -22,12 +22,16 @@ const tsc=path.join(root,'node_modules','typescript','bin','tsc');
 if(!fs.existsSync(path.join(vendor,'src','index.ts')))throw Error('Pinned OpenAI SIWC SDK source missing.');
 const r=spawnSync(process.execPath,[tsc,'-p',path.join(vendor,'tsconfig.json')],{cwd:root,stdio:'inherit'});
 if(r.status!==0)process.exit(r.status||1);
-const dest=path.join(root,'node_modules','@siwc','local');fs.mkdirSync(dest,{recursive:true});
-if(fs.realpathSync(vendor)!==fs.realpathSync(dest)){
- fs.cpSync(path.join(vendor,'dist'),path.join(dest,'dist'),{recursive:true});
- fs.copyFileSync(path.join(vendor,'package.json'),path.join(dest,'package.json'));
- fs.copyFileSync(path.join(vendor,'LICENSE'),path.join(dest,'LICENSE'));
-}
+const dest=path.join(root,'node_modules','@siwc','local');
+// npm installs file: dependencies as links. Electron Builder may not package the
+// linked workspace target reliably, so replace the link with a real package folder.
+fs.rmSync(dest,{recursive:true,force:true});
+fs.mkdirSync(dest,{recursive:true});
+fs.cpSync(path.join(vendor,'dist'),path.join(dest,'dist'),{recursive:true});
+fs.copyFileSync(path.join(vendor,'package.json'),path.join(dest,'package.json'));
+fs.copyFileSync(path.join(vendor,'LICENSE'),path.join(dest,'LICENSE'));
+if(fs.lstatSync(dest).isSymbolicLink())throw Error('@siwc/local must be a physical directory, not a symlink.');
+if(fs.realpathSync(vendor)===fs.realpathSync(dest))throw Error('@siwc/local still resolves to the vendor workspace.');
 const entry=path.join(dest,'dist','index.js');
 if(!fs.existsSync(entry))throw Error('Compiled @siwc/local package entry is missing: '+entry);
 const meta=JSON.parse(fs.readFileSync(path.join(dest,'package.json'),'utf8'));
