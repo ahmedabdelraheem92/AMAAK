@@ -20,9 +20,11 @@ if(!fs.existsSync(path.join(vendor,'src','index.ts')))throw Error('Pinned OpenAI
 const r=spawnSync(process.execPath,[tsc,'-p',path.join(vendor,'tsconfig.json')],{cwd:root,stdio:'inherit'});
 if(r.status!==0)process.exit(r.status||1);
 const dest=path.join(root,'node_modules','@siwc','local');fs.mkdirSync(dest,{recursive:true});
-fs.cpSync(path.join(vendor,'dist'),path.join(dest,'dist'),{recursive:true});
-fs.copyFileSync(path.join(vendor,'package.json'),path.join(dest,'package.json'));
-fs.copyFileSync(path.join(vendor,'LICENSE'),path.join(dest,'LICENSE'));
+if(fs.realpathSync(vendor)!==fs.realpathSync(dest)){
+ fs.cpSync(path.join(vendor,'dist'),path.join(dest,'dist'),{recursive:true});
+ fs.copyFileSync(path.join(vendor,'package.json'),path.join(dest,'package.json'));
+ fs.copyFileSync(path.join(vendor,'LICENSE'),path.join(dest,'LICENSE'));
+}
 console.log('Pinned official @siwc/local SDK compiled for Electron main process.');
 `);
 
