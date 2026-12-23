@@ -338,20 +338,28 @@ patchOnce('remote-ai.js',
 patchOnce('remote-ai.js',
   "const safeFields = (tds.fields || []).filter(f => f && f.status === 'confirmed_in_document'",
   "const safeFields = (tds.fields || []).filter(f => f && ['review_required', 'confirmed_by_reviewer'].includes(f.status)");
-patchOnce('remote-ai.js',
-  "PRODUCT BRIEF:\\n${brief}\\nTARGET BATCH:",
-  "PRODUCT BRIEF:\\n${brief}\\n\\nUSER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):\\n${JSON.stringify(gcms)}\\nTARGET BATCH:");
+const cloudPromptEscaped = "PRODUCT BRIEF:\\n${brief}\\nTARGET BATCH:";
+const cloudPromptPhysical = ['PRODUCT BRIEF:', '${brief}', 'TARGET BATCH:'].join('\n');
+const cloudPromptMarker = read('remote-ai.js').includes(cloudPromptEscaped) ? cloudPromptEscaped : cloudPromptPhysical;
+const cloudPromptReplacement = cloudPromptMarker === cloudPromptEscaped ? "PRODUCT BRIEF:\\n${brief}\\n\\nUSER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):\\n${JSON.stringify(gcms)}\\nTARGET BATCH:" : ['PRODUCT BRIEF:', '${brief}', '', 'USER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):', '${JSON.stringify(gcms)}', 'TARGET BATCH:'].join('\n');
+patchOnce('remote-ai.js', cloudPromptMarker, cloudPromptReplacement);
+const localPromptEscaped = "const user = `PRODUCT BRIEF:\\n${brief}";
+const localPromptPhysical = ['const user = `PRODUCT BRIEF:', '${brief}'].join('\n');
+const localPromptMarker = read('main.js').includes(localPromptEscaped) ? localPromptEscaped : localPromptPhysical;
+const flavourPrefix = "const flavourDir = path.join(__dirname, 'renderer', 'data', 'flavour-toolkit');\n    const flavourData = {};\n    for (const file of ['compounds.json','ingredients.json','interactions.json','masking.json','processes.json','products.json']) { try { flavourData[file.replace('.json','')] = JSON.parse(fs.readFileSync(path.join(flavourDir,file),'utf8')); } catch (_) {} }\n";
+patchOnce('main.js', localPromptMarker, flavourPrefix + localPromptMarker);
+const localTdsEscaped = "TARGET BATCH: ${batchKg} kg.\\n\\nTDS EXTRACTION";
+const localTdsPhysical = ['TARGET BATCH: ${batchKg} kg.', '', 'TDS EXTRACTION'].join('\n');
+const localTdsMarker = read('main.js').includes(localTdsEscaped) ? localTdsEscaped : localTdsPhysical;
+const localTdsReplacement = localTdsMarker === localTdsEscaped ? "TARGET BATCH: ${batchKg} kg.\\n\\nUSER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):\\n${JSON.stringify(gcms)}\\n\\nFLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):\\n${JSON.stringify(flavourData)}\\n\\nTDS EXTRACTION" : ['TARGET BATCH: ${batchKg} kg.', '', 'USER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):', '${JSON.stringify(gcms)}', '', 'FLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):', '${JSON.stringify(flavourData)}', '', 'TDS EXTRACTION'].join('\n');
+patchOnce('main.js', localTdsMarker, localTdsReplacement);
 patchOnce('remote-ai.js',
   "return { ok: true, formula, validation, flavourToolkitIncluded:",
   "return { ok: true, formula, validation, gcmsAnalysisIncluded: !!gcms, flavourToolkitIncluded:");
 patchOnce('main.js',
   "const tds = ['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload?.tdsAnalysis?.schema) ? payload.tdsAnalysis : null;",
   "const tds = ['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload?.tdsAnalysis?.schema) ? payload.tdsAnalysis : null;\n  const gcms = payload?.gcmsAnalysis?.schema === 'amaak.gcms-analysis.v1' ? payload.gcmsAnalysis : null;");
-patchOnce('main.js',
-  "const user = `PRODUCT BRIEF:\\n${brief}",
   "const flavourDir = path.join(__dirname, 'renderer', 'data', 'flavour-toolkit');\n    const flavourData = {};\n    for (const file of ['compounds.json','ingredients.json','interactions.json','masking.json','processes.json','products.json']) { try { flavourData[file.replace('.json','')] = JSON.parse(fs.readFileSync(path.join(flavourDir,file),'utf8')); } catch (_) {} }\n    const user = `PRODUCT BRIEF:\\n${brief}");
-patchOnce('main.js',
-  "TARGET BATCH: ${batchKg} kg.\\n\\nTDS EXTRACTION",
   "TARGET BATCH: ${batchKg} kg.\\n\\nUSER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):\\n${JSON.stringify(gcms)}\\n\\nFLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):\\n${JSON.stringify(flavourData)}\\n\\nTDS EXTRACTION");
 console.log('Added GC-MS/GC-O CSV analysis, Ingredient Intelligence aroma data, and GC-MS evidence routing to Cloud and Local Formula Engines.');
 
