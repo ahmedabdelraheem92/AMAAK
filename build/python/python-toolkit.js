@@ -29,6 +29,7 @@
       const w=await run({operation:'web_engine_catalog'},'#pyWebResult');
       $('#pyWebTarget').innerHTML='<option value="">No preset target</option>'+w.targets.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.label)+'</option>').join('');
       $('#pyWebProcess').innerHTML='<option value="">No process preset</option>'+w.processes.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.label)+'</option>').join('');
+      $('#pyWebReportProcess').innerHTML='<option value="">No process</option>'+w.processes.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.label)+'</option>').join('');
 
     }catch(e){$('#pyEngineStatus').textContent='Engine error';}
   }
@@ -98,6 +99,7 @@
     try{const r=await run({operation:'web_flavour_report',items:parse('#pyWebItems'),dose_g_per_kg:Number($('#pyWebReportDose').value||30),process_id:$('#pyWebReportProcess').value||null},'#pyWebReportResult');show('#pyWebReportResult',r);}
     catch(e){}
   });
+  $('#pyPairingRun').addEventListener('click',async()=>{try{const r=await run({operation:'atlas_pairings',ingredient_id:$('#pyPairingId').value,limit:20},'#pyPairingResult');show('#pyPairingResult',r);}catch(e){}});
   $('#pyAtlasCatalog').addEventListener('click',async()=>{try{const r=await run({operation:'atlas_catalog'},'#pyAtlasResult');show('#pyAtlasResult',{axes:r.axes,ingredient_count:r.ingredient_count,recipe_count:r.recipe_count,groups:r.groups});}catch(e){}});
   $('#pyKineticsMode').addEventListener('change',()=>{
     const samples={
