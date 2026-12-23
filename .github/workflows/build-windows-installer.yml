@@ -147,6 +147,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Remote AI mock tests failed.' }
           npm run test:formulation-intent
           if ($LASTEXITCODE -ne 0) { throw 'Formulation intent tests failed.' }
+          npm run test:ai-routing
+          if ($LASTEXITCODE -ne 0) { throw 'Cloud/local AI routing tests failed.' }
 
       - name: Run optional live AI provider connectivity test
         working-directory: source/amaak_flv/apps/amaak-desktop
