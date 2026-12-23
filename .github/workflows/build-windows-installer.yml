@@ -80,6 +80,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Original AMAAK Python unit tests failed.' }
           python -m amaak check-data
           if ($LASTEXITCODE -ne 0) { throw 'Python Flavour Toolkit data validation failed.' }
+          $catalogRaw = '{"operation":"catalog"}' | python -m amaak.desktop_bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Python desktop bridge catalog test failed.' }
+          $catalog = $catalogRaw | ConvertFrom-Json
+          if (!$catalog.ok -or $catalog.result.ingredients.Count -lt 1) { throw 'Python desktop bridge returned an empty catalogue.' }
+          $formulaRaw = '{"operation":"formulate","product":"seasoning"}' | python -m amaak.desktop_bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Python desktop bridge formula generation test failed.' }
+          $formula = $formulaRaw | ConvertFrom-Json
+          if (!$formula.ok -or !$formula.result.best_recipe.lines) { throw 'Python desktop bridge formula output is incomplete.' }
 
       - name: Build standalone Windows Python R&D engine
         working-directory: source/amaak_flv
