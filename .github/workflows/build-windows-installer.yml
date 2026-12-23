@@ -6,6 +6,8 @@ on:
     paths:
       - 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source.zip'
       - 'build/apply-formulation-intelligence.js'
+      - 'build/apply-python-toolkit.js'
+      - 'build/python/**'
       - '.github/workflows/build-windows-installer.yml'
 
 permissions:
@@ -39,6 +41,53 @@ jobs:
         run: |
           node build/apply-formulation-intelligence.js source/amaak_flv/apps/amaak-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Formulation intelligence overlay failed.' }
+
+      - name: Apply Python R&D Toolkit desktop integration
+        shell: pwsh
+        run: |
+          node build/apply-python-toolkit.js source/amaak_flv/apps/amaak-desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Python R&D Toolkit integration overlay failed.' }
+          if (!(Test-Path 'source/amaak_flv/amaak/desktop_bridge.py')) { throw 'Python desktop bridge was not copied into the toolkit package.' }
+
+      - name: Set up Python for deterministic toolkit tests and packaging
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Test original Python R&D modules
+        working-directory: source/amaak_flv
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -t .
+          if ($LASTEXITCODE -ne 0) { throw 'Original AMAAK Python unit tests failed.' }
+          python -m amaak check-data
+          if ($LASTEXITCODE -ne 0) { throw 'Python Flavour Toolkit data validation failed.' }
+
+      - name: Build standalone Windows Python R&D engine
+        working-directory: source/amaak_flv
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller==6.16.0
+          $dist = 'apps/amaak-desktop/runtime/flavour'
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          python -m PyInstaller --onefile --clean --name amaak-flavour --distpath $dist --workpath "$env:RUNNER_TEMP/amaak-pyinstaller-work" --specpath "$env:RUNNER_TEMP/amaak-pyinstaller-spec" --add-data "amaak/data;amaak/data" amaak/desktop_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller could not bundle the Python R&D engine.' }
+          $exe = Join-Path $dist 'amaak-flavour.exe'
+          if (!(Test-Path $exe)) { throw 'Bundled Python R&D executable is missing.' }
+          $catalogRaw = '{"operation":"catalog"}' | & $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Python catalog operation failed.' }
+          $catalog = $catalogRaw | ConvertFrom-Json
+          if (!$catalog.ok -or $catalog.result.ingredients.Count -lt 1 -or $catalog.result.compounds.Count -lt 1) { throw 'Packaged Python catalog is invalid.' }
+          $formulaRaw = '{"operation":"formulate","product":"seasoning","constraints":{"max_ingredients":6}}' | & $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Python formulation operation failed.' }
+          $formula = $formulaRaw | ConvertFrom-Json
+          if (!$formula.ok -or !$formula.result.best_recipe.lines -or !$formula.result.analysis) { throw 'Packaged Python formula output is incomplete.' }
+          $gcmsRaw = "compound,concentration_mg_kg,threshold_ug_kg,gcgo_intensity`nvanillin,0.8,100,6" | & $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Python GC-MS operation failed.' }
+          $gcms = $gcmsRaw | ConvertFrom-Json
+          if (!$gcms.ok -or !$gcms.result.rows) { throw 'Packaged Python GC-MS output is incomplete.' }
+          Write-Host "Packaged Python R&D engine passed catalog, formula generation and GC-MS smoke tests. Size=$([math]::Round((Get-Item $exe).Length / 1MB,1)) MB"
 
       - name: Validate embedded Flavour Toolkit and GC-MS scripts
         working-directory: source/amaak_flv/apps/amaak-desktop
@@ -186,6 +235,16 @@ jobs:
         shell: pwsh
         run: npm run test:remote-ai:live
 
+      - name: Add Python R&D engine to offline runtime manifest
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          $manifestPath = 'runtime/manifest.json'
+          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+          if (!(Test-Path 'runtime/flavour/amaak-flavour.exe')) { throw 'Python R&D engine missing from runtime.' }
+          $manifest | Add-Member -NotePropertyName pythonEngine -NotePropertyValue @{ name='AMAAK Python R&D Toolkit'; executable='flavour/amaak-flavour.exe'; operations=@('catalog','validate_recipe','analyse','formulate','gcms','interactions','kinetics','report_markdown') } -Force
+          $manifest | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+
       - name: Download Ollama models and bundled Tesseract OCR runtime
         working-directory: source/amaak_flv/apps/amaak-desktop
         env:
@@ -201,6 +260,8 @@ jobs:
           if (!(Test-Path 'runtime/ollama/ollama.exe')) { throw 'Bundled Ollama executable is missing.' }
           if (!(Test-Path 'runtime/ocr/tesseract.exe')) { throw 'Bundled Tesseract executable is missing.' }
           if (!(Test-Path 'runtime/ocr/tessdata/eng.traineddata')) { throw 'Bundled Tesseract English data is missing.' }
+          if (!(Test-Path 'runtime/flavour/amaak-flavour.exe')) { throw 'Bundled Python R&D engine is missing.' }
+          if ($manifest.pythonEngine.executable -ne 'flavour/amaak-flavour.exe') { throw 'Python R&D runtime manifest is invalid.' }
           if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Qwen 2.5 3B model is missing.' }
           if (!($manifest.models -contains 'nomic-embed-text' -or $manifest.models -contains 'nomic-embed-text:latest')) { throw 'nomic-embed-text model is missing.' }
           if ($manifest.ocr.engine -ne 'tesseract' -or $manifest.ocr.version -ne '5.5.3.20260724') { throw 'OCR runtime manifest is invalid.' }
@@ -254,6 +315,7 @@ jobs:
           $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
           if (!($manifest.models -contains 'qwen2.5:3b' -or $manifest.models -contains 'qwen2.5:3b:latest')) { throw 'Qwen 2.5 3B missing from runtime archive.' }
           if (!(Test-Path (Join-Path $resources 'runtime/ollama/ollama.exe')) -or !(Test-Path (Join-Path $resources 'runtime/ocr/tesseract.exe'))) { throw 'Ollama or OCR runtime missing.' }
+          if (!(Test-Path (Join-Path $resources 'runtime/flavour/amaak-flavour.exe'))) { throw 'Python R&D engine missing from offline installation.' }
           Write-Host "AMAAK offline installation completed at $InstallDir"
           '@ | Set-Content -LiteralPath $bootstrap -Encoding utf8
           Write-Host "ZIP64 runtime archive size: $([math]::Round((Get-Item $runtimeZip).Length / 1GB, 2)) GB"
@@ -269,7 +331,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Offline bootstrap installer failed.' }
           $appExe = Join-Path $installDir 'AMAAK.exe'
           if (!(Test-Path $appExe)) { throw 'Installed AMAAK executable missing.' }
-          foreach ($file in @('resources/runtime/ollama/ollama.exe','resources/runtime/ocr/tesseract.exe','resources/runtime/ocr/tessdata/eng.traineddata','resources/runtime/manifest.json')) {
+          foreach ($file in @('resources/runtime/ollama/ollama.exe','resources/runtime/ocr/tesseract.exe','resources/runtime/ocr/tessdata/eng.traineddata','resources/runtime/flavour/amaak-flavour.exe','resources/runtime/manifest.json')) {
             if (!(Test-Path (Join-Path $installDir $file))) { throw "Installed runtime file missing: $file" }
           }
           $appProcess = Start-Process -FilePath $appExe -ArgumentList @('--disable-gpu') -PassThru
