@@ -325,10 +325,8 @@ jobs:
           npm run test:siwc
           if ($LASTEXITCODE -ne 0) { throw 'AMAAK disconnected SIWC IPC test failed.' }
           if (!(Test-Path 'node_modules/@siwc/local/dist/index.js')) { throw 'Compiled @siwc/local runtime package is missing.' }
-          npm install --prefix vendor/siwc-local --omit=dev --no-audit --no-fund --ignore-scripts --save-exact openai@7.80.0
-          if ($LASTEXITCODE -ne 0) { throw 'Could not stage standalone SIWC production dependencies.' }
-          node -e "const fs=require('node:fs');const p='vendor/siwc-local';for(const f of ['dist/index.js','node_modules/openai/package.json','node_modules/jose/package.json','node_modules/proper-lockfile/package.json'])if(!fs.existsSync(p+'/'+f))throw new Error('Missing staged SIWC runtime file: '+f);console.log('Standalone SIWC SDK dependency bundle verified.');"
-          if ($LASTEXITCODE -ne 0) { throw 'Standalone SIWC dependency bundle validation failed.' }
+          node --input-type=module -e "import('./vendor/siwc-local/bundle/index.js').then(m => { if(typeof m.createChatGPT !== 'function') throw new Error('Bundled createChatGPT export missing'); console.log('Standalone SIWC ESM bundle import passed.'); }).catch(e => { console.error(e); process.exit(1); })"
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone SIWC ESM bundle import failed.' }
           node --input-type=module -e "import('@siwc/local').then(m => { if(typeof m.createChatGPT !== 'function') throw new Error('createChatGPT export missing'); console.log('Canonical @siwc/local package import passed.'); }).catch(e => { console.error(e); process.exit(1); })"
           if ($LASTEXITCODE -ne 0) { throw 'Canonical @siwc/local package import failed.' }
           $devkit = Join-Path $env:RUNNER_TEMP 'sign-in-with-chatgpt-devkit'
@@ -432,11 +430,11 @@ jobs:
             const files = await asar.listPackage(archive);
             if (!files.some(x => x.replace(/\\\\/g,'/').endsWith('remote-ai.js'))) throw new Error('remote-ai.js is missing from app.asar.');
             const root = 'dist/win-unpacked/resources/siwc-local';
-            const required = ['dist/index.js','package.json','node_modules/openai/package.json','node_modules/jose/package.json','node_modules/proper-lockfile/package.json'];
+            const required = ['dist/index.js','bundle/index.js','package.json'];
             for (const item of required) if (!fs.existsSync(root+'/'+item)) throw new Error('Packaged SIWC resource file missing: '+item);
             const metadata = JSON.parse(fs.readFileSync(root+'/package.json','utf8'));
             if (metadata.main !== './dist/index.js' || metadata.type !== 'module') throw new Error('Packaged SIWC module metadata is invalid.');
-            console.log('Packaged ChatGPT SDK and production dependencies verified in resources/siwc-local.');
+            console.log('Packaged standalone ChatGPT ESM bundle verified in resources/siwc-local.');
           })().catch(e => { console.error(e); process.exit(1); });
           '@ | node
           if ($LASTEXITCODE -ne 0) { throw 'ChatGPT SDK packaging verification failed.' }
