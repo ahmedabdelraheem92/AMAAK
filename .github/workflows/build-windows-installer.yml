@@ -312,8 +312,15 @@ jobs:
           npm run build:siwc
           if ($LASTEXITCODE -ne 0) { throw 'Pinned OpenAI SIWC SDK TypeScript build failed.' }
           npm run test:siwc
-          if ($LASTEXITCODE -ne 0) { throw 'OpenAI SIWC SDK and disconnected IPC tests failed.' }
+          if ($LASTEXITCODE -ne 0) { throw 'AMAAK disconnected SIWC IPC test failed.' }
           if (!(Test-Path 'node_modules/@siwc/local/dist/index.js')) { throw 'Compiled @siwc/local runtime package is missing.' }
+          $devkit = Join-Path $env:RUNNER_TEMP 'sign-in-with-chatgpt-devkit'
+          $local = Join-Path $devkit 'packages/local'
+          Copy-Item -Recurse -Force (Join-Path (Get-Location).Path 'vendor/siwc-local/dist') (Join-Path $local 'dist')
+          $tests = @(Get-ChildItem (Join-Path $local 'test') -Filter '*.test.mjs' | ForEach-Object FullName)
+          if ($tests.Count -eq 0) { throw 'Official OpenAI SIWC SDK tests were not found in the pinned source checkout.' }
+          node --test $tests
+          if ($LASTEXITCODE -ne 0) { throw 'Official OpenAI SIWC SDK tests failed.' }
 
       - name: Test Windows DPAPI and offline Sign in with ChatGPT startup
         working-directory: source/amaak_flv/apps/amaak-desktop
