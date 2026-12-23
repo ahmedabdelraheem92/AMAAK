@@ -274,6 +274,10 @@ const iiPanel = [
 "    if (!hit) return '<div class=\"ii-section\"><h3>Flavour Toolkit link</h3><p class=\"ii-meta\">No exact seed-library match. Add verified GC-MS data or supplier composition to create a supported profile.</p></div>';",
 "    const rows = Object.entries(hit.compounds || {}).map(([id, value]) => { const c = compounds.find(x => x.id === id); return '<tr><td>' + esc(c?.name || id) + '</td><td>' + esc(id) + '</td><td>' + esc(value) + '</td><td>mg/kg ingredient, seed value</td></tr>'; }).join('');",
 "    const note = db.ingredients?._note || 'Seed values require verification.';",
+"    return '<div class=\"ii-section\"><h3>Flavour Toolkit, aroma compound profile</h3><p class=\"ii-meta\">' + esc(hit.category || 'ingredient') + ' · matrix: ' + esc(hit.matrix || 'not stated') + ' · ' + esc(note) + '</p><div style=\"overflow:auto\"><table><thead><tr><th>Compound</th><th>Compound ID</th><th>Concentration</th><th>Basis</th></tr></thead><tbody>' + (rows || '<tr><td colspan=\"4\">No compounds listed.</td></tr>') + '</tbody></table></div><p class=\"ii-meta\">These are illustrative database entries, not supplier assays. Replace them with batch-specific GC-MS measurements before quantitative formulation decisions.</p></div><div class=\"ii-section\"><h3>General aroma interaction heuristics</h3><p class=\"ii-meta\">' + esc(interactionNote) + '</p><ul>' + (rules || '<li>No interaction rules available.</li>') + '</ul><h3>Masking heuristics</h3><ul>' + (masking || '<li>No masking rules available.</li>') + '</ul><p class=\"ii-meta\">These are blend-level starting heuristics, not measured ingredient-pair interactions or validated sensory predictions.</p></div>';",
+
+"    const rules = (db.interactions?.rules || []).map(r => '<li><b>' + esc(r.description) + '</b> (' + esc(r.type) + '), effect: ' + esc(r.effect?.axis || '') + ' × ' + esc(r.effect?.factor ?? '') + '</li>').join('');",
+"    const masking = (db.masking?.advice || []).map(r => '<li>' + esc(r.text) + ' Threshold: ' + esc(r.threshold) + ', mask with: ' + esc((r.mask_with_axes || []).join(', ')) + '</li>').join('');",
 "    return '<div class=\"ii-section\"><h3>Flavour Toolkit, aroma compound profile</h3><p class=\"ii-meta\">' + esc(hit.category || 'ingredient') + ' · matrix: ' + esc(hit.matrix || 'not stated') + ' · ' + esc(note) + '</p><div style=\"overflow:auto\"><table><thead><tr><th>Compound</th><th>Compound ID</th><th>Concentration</th><th>Basis</th></tr></thead><tbody>' + (rows || '<tr><td colspan=\"4\">No compounds listed.</td></tr>') + '</tbody></table></div><p class=\"ii-meta\">These are illustrative database entries, not supplier assays. Replace them with batch-specific GC-MS measurements before quantitative formulation decisions.</p></div>';",
 "  }"
 ].join('\n');
@@ -399,3 +403,26 @@ patchOnce('renderer/js/flavour-bridge.js',
   "if (!frame || event.source !== frame.contentWindow || event.data?.type !== 'AMAAK_FLAVOUR_BLEND') return;",
   "if (!frame || event.source !== frame.contentWindow) return;");
 console.log('Completed Cloud/Local AI schema alignment, TDS and GC-MS context, and Formula Bench handoff.');
+
+
+patchOnce('renderer/js/remote-ai.js',
+  "gemini: 'gemini-2.5-flash'",
+  "gemini: 'gemini-3.8-flash'");
+patchOnce('renderer/js/remote-ai.js',
+  "$('#remoteModel').value = c.model || defaults[c.provider];",
+  "$('#remoteModel').value = c.provider === 'gemini' && c.model === 'gemini-2.5-flash' ? defaults.gemini : (c.model || defaults[c.provider]);");
+const noticeOld = "const notices = (result.notices || []).map(x => " + tick + "<li>$esc(x)}</li>" + tick + ").join('');";
+const noticeNew = "const notices = [...(result.notices || []), ...(result.fallbackReason ? ['Cloud AI unavailable. Switched to local Ollama: ' + result.fallbackReason] : [])].map(x => " + tick + "<li>$esc(x)}</li>" + tick + ").join('');";
+patchOnce('renderer/js/cloud-formula.js', noticeOld, noticeNew);
+patchOnce('renderer/js/remote-ai.js',
+  "cloudFormulaBtn.textContent = 'Generating with cloud AI…';",
+  "cloudFormulaBtn.textContent = 'Generating with selected AI engine…';");
+patchOnce('renderer/js/remote-ai.js',
+  "cloudFormulaBtn.textContent = 'Generate with cloud AI + web';",
+  "cloudFormulaBtn.textContent = 'Generate with selected AI engine';");
+patchOnce('renderer/js/knowledge.js',
+  "b.textContent = 'Generating locally…';",
+  "b.textContent = 'Generating with selected AI engine…';");
+patchOnce('renderer/js/knowledge.js',
+  "out.innerHTML = '<p class=\"small\">Retrieving PDF evidence and asking the local model to propose a formula.</p>",
+  "out.innerHTML = '<p class=\"small\">Retrieving PDF and Flavour Toolkit evidence. Automatic mode tries Cloud AI first and falls back to local Ollama.</p>");
