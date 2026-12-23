@@ -316,8 +316,10 @@ jobs:
           if (!(Test-Path 'node_modules/@siwc/local/dist/index.js')) { throw 'Compiled @siwc/local runtime package is missing.' }
           $devkit = Join-Path $env:RUNNER_TEMP 'sign-in-with-chatgpt-devkit'
           $local = Join-Path $devkit 'packages/local'
+          $installed = Join-Path (Get-Location).Path 'node_modules/@siwc/local'
           Copy-Item -Recurse -Force (Join-Path (Get-Location).Path 'vendor/siwc-local/dist') (Join-Path $local 'dist')
-          $tests = @(Get-ChildItem (Join-Path $local 'test') -Filter '*.test.mjs' | ForEach-Object FullName)
+          Copy-Item -Recurse -Force (Join-Path $local 'test') (Join-Path $installed 'test')
+          $tests = @(Get-ChildItem (Join-Path $installed 'test') -Filter '*.test.mjs' | ForEach-Object FullName)
           if ($tests.Count -eq 0) { throw 'Official OpenAI SIWC SDK tests were not found in the pinned source checkout.' }
           node --test $tests
           if ($LASTEXITCODE -ne 0) { throw 'Official OpenAI SIWC SDK tests failed.' }
