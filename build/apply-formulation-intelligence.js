@@ -411,8 +411,8 @@ patchOnce('renderer/js/remote-ai.js',
 patchOnce('renderer/js/remote-ai.js',
   "$('#remoteModel').value = c.model || defaults[c.provider];",
   "$('#remoteModel').value = c.provider === 'gemini' && c.model === 'gemini-2.5-flash' ? defaults.gemini : (c.model || defaults[c.provider]);");
-const noticeOld = "const notices = (result.notices || []).map(x => " + tick + "<li>$esc(x)}</li>" + tick + ").join('');";
-const noticeNew = "const notices = [...(result.notices || []), ...(result.fallbackReason ? ['Cloud AI unavailable. Switched to local Ollama: ' + result.fallbackReason] : [])].map(x => " + tick + "<li>$esc(x)}</li>" + tick + ").join('');";
+const noticeOld = "const notices = (result.notices || []).map(x => " + tick + "<li>${esc(x)}</li>" + tick + ").join('');";
+const noticeNew = "const notices = [...(result.notices || []), ...(result.fallbackReason ? ['Cloud AI unavailable. Switched to local Ollama: ' + result.fallbackReason] : [])].map(x => " + tick + "<li>${esc(x)}</li>" + tick + ").join('');";
 patchOnce('renderer/js/cloud-formula.js', noticeOld, noticeNew);
 patchOnce('renderer/js/remote-ai.js',
   "cloudFormulaBtn.textContent = 'Generating with cloud AI…';",
