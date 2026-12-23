@@ -306,7 +306,7 @@ jobs:
         run: |
           $packagePath = 'source/amaak_flv/apps/amaak-desktop/package.json'
           $p = Get-Content $packagePath -Raw | ConvertFrom-Json
-          $p.build.extraResources = @()
+          $p.build.extraResources = @(@{ from='vendor/siwc-local'; to='siwc-local'; filter=@('dist/**/*','package.json','LICENSE') })
           $p | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packagePath -Encoding utf8
           Write-Host 'NSIS will package the app only. Ollama, models and OCR will ship as an adjacent ZIP64 bundle.'
 
@@ -422,14 +422,18 @@ jobs:
           if (!(Test-Path $asar)) { throw 'Packaged app.asar is missing.' }
           @'
           const asar = require('@electron/asar');
+          const fs = require('node:fs');
           (async () => {
-            const files = await asar.listPackage('dist/win-unpacked/resources/app.asar');
-            const required = ['node_modules/@siwc/local/dist/index.js', 'node_modules/@siwc/local/package.json', 'remote-ai.js'];
-            for (const item of required) if (!files.some(x => x.replace(/\\\\/g,'/').endsWith(item))) throw new Error('Required ChatGPT runtime file missing from app.asar: '+item);
-            const packageJson = await asar.extractFile('dist/win-unpacked/resources/app.asar', 'node_modules/@siwc/local/package.json');
-            const metadata = JSON.parse(packageJson.toString('utf8'));
+            const archive = 'dist/win-unpacked/resources/app.asar';
+            const files = await asar.listPackage(archive);
+            if (!files.some(x => x.replace(/\\\\/g,'/').endsWith('remote-ai.js'))) throw new Error('remote-ai.js is missing from app.asar.');
+            const sdk = 'dist/win-unpacked/resources/siwc-local/dist/index.js';
+            const metadataPath = 'dist/win-unpacked/resources/siwc-local/package.json';
+            if (!fs.existsSync(sdk)) throw new Error('Packaged ChatGPT SDK missing from resources/siwc-local/dist/index.js');
+            if (!fs.existsSync(metadataPath)) throw new Error('Packaged ChatGPT SDK package.json missing from resources/siwc-local.');
+            const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
             if (metadata.main !== './dist/index.js') throw new Error('Packaged @siwc/local main entry is invalid.');
-            console.log('Packaged ChatGPT SDK and package metadata verified inside app.asar.');
+            console.log('Packaged ChatGPT SDK verified in Electron resources outside app.asar.');
           })().catch(e => { console.error(e); process.exit(1); });
           '@ | node
           if ($LASTEXITCODE -ne 0) { throw 'ChatGPT SDK packaging verification failed.' }
