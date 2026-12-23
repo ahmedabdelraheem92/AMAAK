@@ -101,3 +101,64 @@ write('tests/formulation-intent.test.js', test);
 console.log('Applied AMAAK formulation-intelligence overlay.');
 
 // Cloud-only distribution: no bundled Ollama, local models, or Tesseract runtime.
+
+
+function patchOnce(rel, before, after) {
+  const source = read(rel);
+  const at = source.indexOf(before);
+  if (at < 0 || source.indexOf(before, at + before.length) >= 0) throw new Error('Expected exactly one AI routing patch marker in ' + rel + ': ' + before.slice(0, 90));
+  write(rel, source.slice(0, at) + after + source.slice(at + before.length));
+}
+patchOnce('remote-ai.js', "useLocalLibrary: true };", "useLocalLibrary: true, engineMode: 'auto' };");
+patchOnce('remote-ai.js', "const settings = { provider, model: clamp(input.model || DEFAULTS.model, 120), baseUrl:", "const engineMode = ['auto', 'cloud', 'local'].includes(input.engineMode) ? input.engineMode : 'auto';\n    const settings = { provider, model: clamp(input.model || DEFAULTS.model, 120), engineMode, baseUrl:");
+patchOnce('remote-ai.js', "payload.tdsAnalysis.schema === 'amaak.tds-analysis.v1'", "['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload.tdsAnalysis.schema)");
+patchOnce('main.js', "payload?.tdsAnalysis?.schema === 'amaak.tds-analysis.v1'", "['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload?.tdsAnalysis?.schema)");
+patchOnce('renderer/index.html', '<label class="f">AI provider<select id="remoteProvider">', '<label class="f">Formula and TDS AI mode<select id="remoteEngineMode"><option value="auto">Automatic, cloud then local fallback</option><option value="cloud">Cloud AI only</option><option value="local">Local Ollama only</option></select></label>\n     <label class="f">AI provider<select id="remoteProvider">');
+patchOnce('renderer/index.html', '<script src="js/formulation-intent.js"></script>', '<script src="js/formulation-intent.js"></script>\n<script src="js/ai-routing.js"></script>');
+patchOnce('renderer/js/remote-ai.js', "    $('#remoteProvider').value = c.provider;", "    $('#remoteEngineMode').value = c.engineMode || 'auto';\n    $('#remoteProvider').value = c.provider;");
+patchOnce('renderer/js/remote-ai.js', "        provider: $('#remoteProvider').value, model: $('#remoteModel').value.trim(), baseUrl:", "        engineMode: $('#remoteEngineMode').value, provider: $('#remoteProvider').value, model: $('#remoteModel').value.trim(), baseUrl:");
+patchOnce('renderer/js/remote-ai.js', "A.desk.remoteAI.generateFormula({ brief: question, batchKg, tdsAnalysis: A.currentTDSAnalysis || null })", "A.generateFormulaRouted({ brief: question, batchKg, tdsAnalysis: A.currentTDSAnalysis || null })");
+patchOnce('renderer/js/remote-ai.js', "A.desk.remoteAI.generateFormula({ brief, batchKg, tdsAnalysis: A.currentTDSAnalysis || null })", "A.generateFormulaRouted({ brief, batchKg, tdsAnalysis: A.currentTDSAnalysis || null })");
+patchOnce('renderer/js/knowledge.js', "A.desk.ai.generateFormula({ brief, batchKg, tdsAnalysis: A.currentTDSAnalysis || null })", "A.generateFormulaRouted({ brief, batchKg, tdsAnalysis: A.currentTDSAnalysis || null })");
+const routing = [
+"'use strict';",
+"(() => {",
+"  async function generateFormulaRouted(payload) {",
+"    let config = {}; try { config = await A.desk.remoteAI.config(); } catch (_) {}",
+"    const mode = ['auto', 'cloud', 'local'].includes(config.engineMode) ? config.engineMode : 'auto';",
+"    const local = async () => { if (!A.desk?.ai?.generateFormula) return { ok: false, reason: 'Local Ollama formula engine is unavailable.' }; return A.desk.ai.generateFormula(payload); };",
+"    if (mode === 'local') { const result = await local(); return result?.ok ? { ...result, engine: 'local', provider: 'Ollama' } : result; }",
+"    let cloud; try { cloud = await A.desk.remoteAI.generateFormula(payload); } catch (error) { cloud = { ok: false, reason: error?.message || String(error) }; }",
+"    if (cloud?.ok) return { ...cloud, engine: 'cloud' };",
+"    if (mode === 'cloud') return cloud || { ok: false, reason: 'Cloud AI request failed.' };",
+"    let localResult; try { localResult = await local(); } catch (error) { localResult = { ok: false, reason: error?.message || String(error) }; }",
+"    if (localResult?.ok) return { ...localResult, engine: 'local', provider: 'Ollama', fallbackFrom: 'cloud', fallbackReason: cloud?.reason || 'Cloud AI unavailable.' };",
+"    return { ok: false, reason: 'Cloud AI failed: ' + (cloud?.reason || 'unknown error') + ' | Local Ollama fallback failed: ' + (localResult?.reason || 'unknown error'), cloudError: cloud?.reason, localError: localResult?.reason };",
+"  }",
+"  A.generateFormulaRouted = generateFormulaRouted;",
+"})();"
+].join('\n');
+write('renderer/js/ai-routing.js', routing + '\n');
+const test = [
+"'use strict';",
+"const assert = require('node:assert/strict');",
+"const fs = require('node:fs');",
+"const vm = require('node:vm');",
+"const source = fs.readFileSync(require.resolve('../renderer/js/ai-routing.js'), 'utf8');",
+"async function run() {",
+"  let cloudCalls = 0, localCalls = 0, mode = 'auto';",
+"  const A = { desk: { remoteAI: { config: async () => ({ engineMode: mode }), generateFormula: async () => { cloudCalls++; return { ok: false, reason: 'simulated offline' }; } }, ai: { generateFormula: async () => { localCalls++; return { ok: true, formula: { product_name: 'test' } }; } } } };",
+"  vm.runInNewContext(source, { A });",
+"  let r = await A.generateFormulaRouted({ brief: 'test formula' });",
+"  assert.equal(r.ok, true); assert.equal(r.engine, 'local'); assert.equal(r.fallbackFrom, 'cloud'); assert.equal(cloudCalls, 1); assert.equal(localCalls, 1);",
+"  mode = 'cloud'; cloudCalls = 0; localCalls = 0; r = await A.generateFormulaRouted({ brief: 'test formula' });",
+"  assert.equal(r.ok, false); assert.equal(cloudCalls, 1); assert.equal(localCalls, 0);",
+"  mode = 'local'; cloudCalls = 0; localCalls = 0; r = await A.generateFormulaRouted({ brief: 'test formula' });",
+"  assert.equal(r.ok, true); assert.equal(r.engine, 'local'); assert.equal(cloudCalls, 0); assert.equal(localCalls, 1);",
+"  console.log('AI routing tests passed: auto fallback, cloud-only, local-only.');",
+"}",
+"run().catch(e => { console.error(e); process.exitCode = 1; });"
+].join('\n');
+write('tests/ai-routing.test.js', test + '\n');
+const pkg=JSON.parse(read('package.json')); pkg.scripts['test:ai-routing']='node tests/ai-routing.test.js'; write('package.json', JSON.stringify(pkg,null,2)+'\n');
+console.log('Added unified Cloud/Ollama routing, TDS v2 compatibility and routing tests.');
