@@ -80,7 +80,7 @@ jobs:
           foreach ($marker in @('id="chatgptSignIn"','id="chatgptDisconnect"','id="chatgptModelSelect"','value="chatgpt"')) {
             if (!$index.Contains($marker)) { throw "ChatGPT account UI marker missing: $marker" }
           }
-          if (!$remote.Contains('import(sdkImport)') -or !$remote.Contains("path.join(process.resourcesPath,'siwc-local','dist','index.js')") -or !$remote.Contains('client.streamResponse') -or !$preload.Contains('chatGPTSignIn')) { throw 'Packaged SIWC resource import, ChatGPT response bridge, or secure preload IPC is missing.' }
+          if (!$remote.Contains('import(sdkImport)') -or !$remote.Contains("path.join(__dirname,'vendor','siwc-local','dist','index.js')") -or !$remote.Contains('client.streamResponse') -or !$preload.Contains('chatGPTSignIn')) { throw 'Packaged SIWC app.asar import, ChatGPT response bridge, or secure preload IPC is missing.' }
           if (!(Test-Path (Join-Path $app 'vendor/siwc-local/src/index.ts'))) { throw 'Pinned official SIWC SDK source is missing.' }
           Write-Host 'Sign in with ChatGPT UI, SDK integration, secure IPC and renderer syntax validated.'
 
@@ -306,7 +306,7 @@ jobs:
         run: |
           $packagePath = 'source/amaak_flv/apps/amaak-desktop/package.json'
           $p = Get-Content $packagePath -Raw | ConvertFrom-Json
-          $p.build.extraResources = @(@{ from='vendor/siwc-local'; to='siwc-local'; filter=@('dist/**/*','package.json','LICENSE') })
+          $p.build.extraResources = @()
           $p | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $packagePath -Encoding utf8
           Write-Host 'NSIS will package the app only. Ollama, models and OCR will ship as an adjacent ZIP64 bundle.'
 
@@ -427,13 +427,13 @@ jobs:
             const archive = 'dist/win-unpacked/resources/app.asar';
             const files = await asar.listPackage(archive);
             if (!files.some(x => x.replace(/\\\\/g,'/').endsWith('remote-ai.js'))) throw new Error('remote-ai.js is missing from app.asar.');
-            const sdk = 'dist/win-unpacked/resources/siwc-local/dist/index.js';
-            const metadataPath = 'dist/win-unpacked/resources/siwc-local/package.json';
-            if (!fs.existsSync(sdk)) throw new Error('Packaged ChatGPT SDK missing from resources/siwc-local/dist/index.js');
-            if (!fs.existsSync(metadataPath)) throw new Error('Packaged ChatGPT SDK package.json missing from resources/siwc-local.');
-            const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+            const sdkEntry = 'vendor/siwc-local/dist/index.js';
+            const packageEntry = 'vendor/siwc-local/package.json';
+            for (const item of [sdkEntry, packageEntry]) if (!files.some(x => x.replace(/\\\\/g,'/').endsWith(item))) throw new Error('Packaged ChatGPT SDK file missing from app.asar: '+item);
+            const packageJson = await asar.extractFile(archive, packageEntry);
+            const metadata = JSON.parse(packageJson.toString('utf8'));
             if (metadata.main !== './dist/index.js') throw new Error('Packaged @siwc/local main entry is invalid.');
-            console.log('Packaged ChatGPT SDK verified in Electron resources outside app.asar.');
+            console.log('Packaged ChatGPT SDK verified inside app.asar under vendor/siwc-local.');
           })().catch(e => { console.error(e); process.exit(1); });
           '@ | node
           if ($LASTEXITCODE -ne 0) { throw 'ChatGPT SDK packaging verification failed.' }
