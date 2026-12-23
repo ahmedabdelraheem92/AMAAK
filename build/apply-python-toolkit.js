@@ -10,7 +10,7 @@ if(!fs.existsSync(bridgeSource))throw new Error('Python bridge source is missing
 const pythonPackage=path.resolve(root,'..','..','amaak');
 if(!fs.existsSync(pythonPackage))throw new Error('The original Python package is missing from the source archive: '+pythonPackage);
 fs.copyFileSync(bridgeSource,path.join(pythonPackage,'desktop_bridge.py'));
-patch('main.js',"const os = require('node:os');","const os = require('node:os');\nconst { spawn } = require('node:child_process');");
+patch('main.js',"const os = require('os');","const os = require('node:os');\nconst { spawn } = require('node:child_process');");
 patch('main.js',"const FILTERS = { attar: [{ name: 'AMAAK formula', extensions: ['attar'] }], backup: [{ name: 'AMAAK backup', extensions: ['attarbackup'] }], csv: [{ name: 'CSV', extensions: ['csv'] }], pdf: [{ name: 'PDF', extensions: ['pdf'] }] };","const FILTERS = { attar: [{ name: 'AMAAK formula', extensions: ['attar'] }], backup: [{ name: 'AMAAK backup', extensions: ['attarbackup'] }], csv: [{ name: 'CSV', extensions: ['csv'] }], md: [{ name: 'Markdown report', extensions: ['md'] }], pdf: [{ name: 'PDF', extensions: ['pdf'] }] };");
 const ipc=[
 "function flavourEnginePath() {",
