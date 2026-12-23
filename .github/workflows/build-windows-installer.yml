@@ -101,6 +101,13 @@ jobs:
           $engine = $engineRaw | ConvertFrom-Json
           if (!$engine.ok -or $engine.result.compound_count -lt 30) { throw 'Companion aroma engine data is incomplete.' }
 
+      - name: Test companion Atlas and aroma-engine Python modules
+        working-directory: source/amaak_flv/apps/amaak-web
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests
+          if ($LASTEXITCODE -ne 0) { throw 'Companion Atlas and aroma-engine unit tests failed.' }
+
       - name: Build standalone Windows Python R&D engine
         working-directory: source/amaak_flv
         shell: pwsh
