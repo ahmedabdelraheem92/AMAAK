@@ -27,7 +27,7 @@
       const a=await run({operation:'atlas_catalog'},'#pyAtlasResult');
       $('#pyAtlasGroup').innerHTML='<option value="">All ingredient groups</option>'+a.groups.map(g=>'<option value="'+esc(g)+'">'+esc(g)+'</option>').join('');
       const w=await run({operation:'web_engine_catalog'},'#pyWebResult');
-      $('#pyWebTarget').innerHTML='<option value="">No preset target</option>'+w.targets.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.label)+'</option>').join('');
+      $('#pyWebTarget').innerHTML=w.targets.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.label)+'</option>').join('');
       $('#pyWebProcess').innerHTML='<option value="">No process preset</option>'+w.processes.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.label)+'</option>').join('');
       $('#pyWebReportProcess').innerHTML='<option value="">No process</option>'+w.processes.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.label)+'</option>').join('');
 
