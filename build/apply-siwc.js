@@ -35,7 +35,7 @@ let r=read('remote-ai.js');
 r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {",`function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {
   let siwcPromise=null;
   async function getSIWC(){
-    if(!siwcPromise)siwcPromise=import(require('node:url').pathToFileURL(path.join(__dirname,'node_modules','@siwc','local','dist','index.js')).href).then(({createChatGPT})=>{
+    if(!siwcPromise)siwcPromise=import(require('node:url').pathToFileURL(path.join(__dirname,'vendor','siwc-local','dist','index.js')).href).then(({createChatGPT})=>{
       const available=()=>{
         if(!safeStorage.isEncryptionAvailable())return false;
         if(process.platform==='linux')return ['gnome_libsecret','kwallet','kwallet5','kwallet6'].includes(safeStorage.getSelectedStorageBackend());
