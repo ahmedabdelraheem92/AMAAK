@@ -320,6 +320,8 @@ jobs:
         run: |
           npm run build:siwc
           if ($LASTEXITCODE -ne 0) { throw 'Pinned OpenAI SIWC SDK TypeScript build failed.' }
+          node -e "const fs=require('node:fs'); const p='node_modules/@siwc/local'; if(!fs.existsSync(p)||!fs.statSync(p).isDirectory()) throw new Error('Physical @siwc/local package directory missing'); if(fs.lstatSync(p).isSymbolicLink()) throw new Error('@siwc/local is still a symlink'); if(!fs.existsSync(p+'/dist/index.js')||!fs.existsSync(p+'/package.json')) throw new Error('Compiled SDK package files missing'); console.log('Physical @siwc/local package directory verified for Electron packaging.');"
+          if ($LASTEXITCODE -ne 0) { throw 'SIWC package was not materialized as a physical node_modules directory.' }
           npm run test:siwc
           if ($LASTEXITCODE -ne 0) { throw 'AMAAK disconnected SIWC IPC test failed.' }
           if (!(Test-Path 'node_modules/@siwc/local/dist/index.js')) { throw 'Compiled @siwc/local runtime package is missing.' }
