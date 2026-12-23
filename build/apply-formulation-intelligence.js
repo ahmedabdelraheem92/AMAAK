@@ -270,10 +270,10 @@ const iiPanel = [
 "    const db = window.AMAAK_FLAVOUR_DATA || {}, ingredients = db.ingredients?.ingredients || [], compounds = db.compounds?.compounds || [];",
 "    const n = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();",
 "    const hit = ingredients.find(x => x.id === item.id || n(x.name) === n(item.name));",
-"    if (!hit) return '<div class="ii-section"><h3>Flavour Toolkit link</h3><p class="ii-meta">No exact seed-library match. Add verified GC-MS data or supplier composition to create a supported profile.</p></div>';",
+"    if (!hit) return '<div class=\"ii-section\"><h3>Flavour Toolkit link</h3><p class=\"ii-meta\">No exact seed-library match. Add verified GC-MS data or supplier composition to create a supported profile.</p></div>';",
 "    const rows = Object.entries(hit.compounds || {}).map(([id, value]) => { const c = compounds.find(x => x.id === id); return '<tr><td>' + esc(c?.name || id) + '</td><td>' + esc(id) + '</td><td>' + esc(value) + '</td><td>mg/kg ingredient, seed value</td></tr>'; }).join('');",
 "    const note = db.ingredients?._note || 'Seed values require verification.';",
-"    return '<div class="ii-section"><h3>Flavour Toolkit, aroma compound profile</h3><p class="ii-meta">' + esc(hit.category || 'ingredient') + ' · matrix: ' + esc(hit.matrix || 'not stated') + ' · ' + esc(note) + '</p><div style="overflow:auto"><table><thead><tr><th>Compound</th><th>Compound ID</th><th>Concentration</th><th>Basis</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4">No compounds listed.</td></tr>') + '</tbody></table></div><p class="ii-meta">These are illustrative database entries, not supplier assays. Replace them with batch-specific GC-MS measurements before quantitative formulation decisions.</p></div>';",
+"    return '<div class=\"ii-section\"><h3>Flavour Toolkit, aroma compound profile</h3><p class=\"ii-meta\">' + esc(hit.category || 'ingredient') + ' · matrix: ' + esc(hit.matrix || 'not stated') + ' · ' + esc(note) + '</p><div style=\"overflow:auto\"><table><thead><tr><th>Compound</th><th>Compound ID</th><th>Concentration</th><th>Basis</th></tr></thead><tbody>' + (rows || '<tr><td colspan=\"4\">No compounds listed.</td></tr>') + '</tbody></table></div><p class=\"ii-meta\">These are illustrative database entries, not supplier assays. Replace them with batch-specific GC-MS measurements before quantitative formulation decisions.</p></div>';",
 "  }"
 ].join('\n');
 patchOnce('renderer/js/ingredient-intelligence.js',
