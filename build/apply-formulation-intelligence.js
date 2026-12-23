@@ -255,3 +255,102 @@ patchOnce('remote-ai.js',
   "return { ok: true, formula, validation, sources: evidence.sources,",
   "return { ok: true, formula, validation, flavourToolkitIncluded: Object.keys(flavourToolkit).length > 0, sources: evidence.sources,");
 console.log('Integrated Flavour & Aroma Lab into the desktop UI, Formula Bench bridge, and cloud formulation context.');
+
+
+const flavourDb = {};
+for (const file of ['compounds.json','ingredients.json','interactions.json','masking.json','processes.json','products.json']) {
+  flavourDb[file.replace('.json','')] = JSON.parse(fs.readFileSync(path.join(flavourDataDir, file), 'utf8'));
+}
+write('renderer/data/flavour-toolkit-data.js', 'window.AMAAK_FLAVOUR_DATA = ' + JSON.stringify(flavourDb) + ';\n');
+patchOnce('renderer/index.html',
+  '<script src="data/ingredient-intelligence.js"></script>',
+  '<script src="data/ingredient-intelligence.js"></script>\n<script src="data/flavour-toolkit-data.js"></script>');
+const iiPanel = [
+"  function flavourToolkitPanel(item) {",
+"    const db = window.AMAAK_FLAVOUR_DATA || {}, ingredients = db.ingredients?.ingredients || [], compounds = db.compounds?.compounds || [];",
+"    const n = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();",
+"    const hit = ingredients.find(x => x.id === item.id || n(x.name) === n(item.name));",
+"    if (!hit) return '<div class="ii-section"><h3>Flavour Toolkit link</h3><p class="ii-meta">No exact seed-library match. Add verified GC-MS data or supplier composition to create a supported profile.</p></div>';",
+"    const rows = Object.entries(hit.compounds || {}).map(([id, value]) => { const c = compounds.find(x => x.id === id); return '<tr><td>' + esc(c?.name || id) + '</td><td>' + esc(id) + '</td><td>' + esc(value) + '</td><td>mg/kg ingredient, seed value</td></tr>'; }).join('');",
+"    const note = db.ingredients?._note || 'Seed values require verification.';",
+"    return '<div class="ii-section"><h3>Flavour Toolkit, aroma compound profile</h3><p class="ii-meta">' + esc(hit.category || 'ingredient') + ' · matrix: ' + esc(hit.matrix || 'not stated') + ' · ' + esc(note) + '</p><div style="overflow:auto"><table><thead><tr><th>Compound</th><th>Compound ID</th><th>Concentration</th><th>Basis</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4">No compounds listed.</td></tr>') + '</tbody></table></div><p class="ii-meta">These are illustrative database entries, not supplier assays. Replace them with batch-specific GC-MS measurements before quantitative formulation decisions.</p></div>';",
+"  }"
+].join('\n');
+patchOnce('renderer/js/ingredient-intelligence.js',
+  '  function editor(item,rec) {',
+  iiPanel + '\n  function editor(item,rec) {');
+patchOnce('renderer/js/ingredient-intelligence.js',
+  '     <div class="ii-status" id="iiStatus">',
+  '     ${flavourToolkitPanel(item)}\n     <div class="ii-status" id="iiStatus">');
+patchOnce('renderer/flavour-lab.html',
+  '<div class="banner"><b>Research and development tool, not validated.</b>',
+  '<div class="banner"><b>Research and development tool, not validated.</b>');
+patchOnce('renderer/flavour-lab.html',
+  '<nav>\n<button data-t="prof"',
+  '<div class="card" id="gcmsImportPanel"><h2>GC-MS / GC-O analytical import</h2><p class="muted">Import a CSV with columns compound, concentration_mg_kg, optional threshold_ug_kg, optional gcgo_intensity. Compound identifiers, names or CAS numbers are matched to the local compound library. Unmatched rows remain visible.</p><div class="row"><label>GC-MS results CSV<input type="file" id="gcmsCsv" accept=".csv,text/csv"></label><button class="btn" id="gcmsAnalyze">Analyze GC-MS</button></div><div id="gcmsStatus" class="muted">No analytical file imported.</div><div id="gcmsResults"></div></div>\n<nav>\n<button data-t="prof"');
+patchOnce('renderer/flavour-lab.html',
+  '<script>\n/* Flavour & Aroma Lab - calculation engine',
+  '<script src="data/flavour-toolkit-data.js"></script>\n<script>\n/* Flavour & Aroma Lab - calculation engine');
+const gcmsScript = [
+"'use strict';",
+"(() => {",
+"  const fileInput = document.getElementById('gcmsCsv'), run = document.getElementById('gcmsAnalyze'), status = document.getElementById('gcmsStatus'), out = document.getElementById('gcmsResults');",
+"  if (!fileInput || !run) return;",
+"  function parseCSV(text) {",
+"    const rows = []; let row = [], cell = '', quoted = false;",
+"    for (let i = 0; i < text.length; i++) { const ch = text[i]; if (quoted) { if (ch === '"' && text[i+1] === '"') { cell += '"'; i++; } else if (ch === '"') quoted = false; else cell += ch; } else if (ch === '"') quoted = true; else if (ch === ',') { row.push(cell); cell = ''; } else if (ch === '\\n') { row.push(cell.replace(/\\r$/, '')); rows.push(row); row = []; cell = ''; } else cell += ch; }",
+"    if (cell.length || row.length) { row.push(cell.replace(/\\r$/, '')); rows.push(row); }",
+"    const headers = (rows.shift() || []).map(x => x.trim().toLowerCase()); return rows.filter(r => r.some(x => String(x).trim())).map(r => Object.fromEntries(headers.map((h,i) => [h, String(r[i] || '').trim()])));",
+"  }",
+"  run.addEventListener('click', async () => {",
+"    const file = fileInput.files?.[0]; if (!file) { status.textContent = 'Select a CSV file first.'; return; }",
+"    try {",
+"      const raw = await file.text(), rows = parseCSV(raw), db = window.AMAAK_FLAVOUR_DATA || {}, comps = db.compounds?.compounds || [];",
+"      const index = new Map(); for (const c of comps) { index.set(String(c.id).toLowerCase(), c); index.set(String(c.name).toLowerCase(), c); if (c.cas) index.set(String(c.cas).toLowerCase(), c); }",
+"      if (!rows.length || !('compound' in rows[0]) || !('concentration_mg_kg' in rows[0])) throw new Error('CSV requires compound and concentration_mg_kg columns.');",
+"      const merged = new Map(), unmatched = [];",
+"      rows.forEach((r, i) => { const label = String(r.compound || '').trim(); if (!label) return; const c = index.get(label.toLowerCase()); if (!c) { unmatched.push(label); return; } const conc = Number(r.concentration_mg_kg); if (!Number.isFinite(conc) || conc < 0) throw new Error('Invalid concentration at CSV row ' + (i+2)); const thrRaw = r.threshold_ug_kg ? Number(r.threshold_ug_kg) : Number(c.threshold_ug_kg); if (r.threshold_ug_kg && (!Number.isFinite(thrRaw) || thrRaw <= 0)) throw new Error('Invalid threshold at CSV row ' + (i+2)); const gc = r.gcgo_intensity === '' || r.gcgo_intensity == null ? null : Number(r.gcgo_intensity); if (gc != null && (!Number.isFinite(gc) || gc < 0 || gc > 10)) throw new Error('GC-O intensity must be between 0 and 10 at CSV row ' + (i+2)); const x = merged.get(c.id) || { compound_id:c.id, name:c.name, concentration_mg_kg:0, threshold_ug_kg:Number.isFinite(thrRaw) && thrRaw > 0 ? thrRaw : null, gcgo_intensity:null }; x.concentration_mg_kg += conc; if (gc != null) x.gcgo_intensity = Math.max(x.gcgo_intensity || 0, gc); merged.set(c.id,x); });",
+"      const resultRows = [...merged.values()].map(x => ({ ...x, oav: x.threshold_ug_kg ? x.concentration_mg_kg * 1000 / x.threshold_ug_kg : null })).sort((a,b) => (b.oav || 0) - (a.oav || 0));",
+"      const rawProfile = {}; for (const axis of (db.compounds?.axes || [])) rawProfile[axis] = 0; for (const r of resultRows) { const c = comps.find(x => x.id === r.compound_id); if (r.oav == null) continue; for (const [axis,w] of Object.entries(c?.descriptors || {})) rawProfile[axis] = (rawProfile[axis] || 0) + w * r.oav; }",
+"      const profile = Object.fromEntries(Object.entries(rawProfile).map(([axis,v]) => [axis, Math.min(1, Math.log10(1+v)/Math.log10(10001))]));",
+"      const mismatches = resultRows.filter(x => x.gcgo_intensity != null && ((x.gcgo_intensity >= 5 && x.oav != null && x.oav < 1) || (x.gcgo_intensity < 1 && x.oav != null && x.oav >= 1))).map(x => x.name + ': GC-O intensity and OAV disagree, check threshold and matrix basis.');",
+"      const analysis = { schema:'amaak.gcms-analysis.v1', source:file.name, status:'user_supplied_review_required', unit:'mg/kg product', rows:resultRows, unmatched, profile, mismatches, limitations:['User-supplied chromatographic results are not independently verified by AMAAK.','OAV depends on the threshold, matrix, method and concentration basis.','A missing threshold means OAV is not calculated, not zero.','GC-MS peak area is not a concentration unless the method provides validated calibration and response factors.'] };",
+"      window.AMAAK_GCMS_RESULT = analysis; parent.postMessage({ type:'AMAAK_GCMS_PROFILE', analysis }, '*');",
+"      const table = resultRows.map(x => '<tr><td>'+String(x.name).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</td><td>'+x.concentration_mg_kg.toFixed(4)+'</td><td>'+(x.threshold_ug_kg ? x.threshold_ug_kg : 'not supplied')+'</td><td>'+(x.oav == null ? 'not calculated' : x.oav.toFixed(3))+'</td><td>'+(x.gcgo_intensity == null ? 'not supplied' : x.gcgo_intensity)+'</td></tr>').join('');",
+"      out.innerHTML = '<h3>Measured compounds and OAV screening</h3><div class="muted">Profile is relative, derived from supplied thresholds and seed descriptor weights.</div><div style="overflow:auto"><table><thead><tr><th>Compound</th><th>mg/kg</th><th>Threshold µg/kg</th><th>OAV</th><th>GC-O 0–10</th></tr></thead><tbody>'+table+'</tbody></table></div><h3>Calculated aroma profile</h3><p>'+Object.entries(profile).map(([k,v])=>k+': '+v.toFixed(3)).join(' · ')+'</p>'+(unmatched.length ? '<p class="warn">Unmatched compounds: '+unmatched.join(', ')+'</p>' : '')+(mismatches.length ? '<p class="warn">'+mismatches.join('<br>')+'</p>' : '')+'<p class="muted">Review required. This is not a validated interpretation of chromatograms or an identification confirmation.</p>';",
+"      status.textContent = 'Imported ' + resultRows.length + ' matched compounds from ' + file.name + '. Sent user-supplied analytical profile to AMAAK.';",
+"    } catch (e) { status.textContent = 'GC-MS import failed: ' + e.message; }",
+"  });",
+"})();"
+].join('\n');
+patchOnce('renderer/flavour-lab.html',
+  '</body></html>',
+  '<script>\n' + gcmsScript + '\n</script>\n</body></html>');
+patchOnce('renderer/js/flavour-bridge.js',
+  "    const incoming = Array.isArray(event.data.blend) ? event.data.blend : [];",
+  "    if (event.data.type === 'AMAAK_GCMS_PROFILE') { A.currentGCMSAnalysis = event.data.analysis || null; A.toast('GC-MS profile received. It will be attached to the next Cloud or Local formulation request as user-supplied evidence.'); return; }\n    const incoming = Array.isArray(event.data.blend) ? event.data.blend : [];");
+patchOnce('renderer/js/ai-routing.js',
+  "    const mode = ['auto', 'cloud', 'local'].includes(config.engineMode) ? config.engineMode : 'auto';",
+  "    payload = { ...payload, gcmsAnalysis: payload.gcmsAnalysis || A.currentGCMSAnalysis || null };\n    const mode = ['auto', 'cloud', 'local'].includes(config.engineMode) ? config.engineMode : 'auto';");
+patchOnce('remote-ai.js',
+  "const tds = payload.tdsAnalysis && ['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload.tdsAnalysis.schema) ? payload.tdsAnalysis : null;",
+  "const tds = payload.tdsAnalysis && ['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload.tdsAnalysis.schema) ? payload.tdsAnalysis : null;\n      const gcms = payload.gcmsAnalysis?.schema === 'amaak.gcms-analysis.v1' ? payload.gcmsAnalysis : null;");
+patchOnce('remote-ai.js',
+  "const safeFields = (tds.fields || []).filter(f => f && f.status === 'confirmed_in_document'",
+  "const safeFields = (tds.fields || []).filter(f => f && ['review_required', 'confirmed_by_reviewer'].includes(f.status)");
+patchOnce('remote-ai.js',
+  "PRODUCT BRIEF:\\n${brief}\\nTARGET BATCH:",
+  "PRODUCT BRIEF:\\n${brief}\\n\\nUSER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):\\n${JSON.stringify(gcms)}\\nTARGET BATCH:");
+patchOnce('remote-ai.js',
+  "return { ok: true, formula, validation, flavourToolkitIncluded:",
+  "return { ok: true, formula, validation, gcmsAnalysisIncluded: !!gcms, flavourToolkitIncluded:");
+patchOnce('main.js',
+  "const tds = ['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload?.tdsAnalysis?.schema) ? payload.tdsAnalysis : null;",
+  "const tds = ['amaak.tds-analysis.v1', 'amaak.tds-analysis.v2'].includes(payload?.tdsAnalysis?.schema) ? payload.tdsAnalysis : null;\n  const gcms = payload?.gcmsAnalysis?.schema === 'amaak.gcms-analysis.v1' ? payload.gcmsAnalysis : null;");
+patchOnce('main.js',
+  "const user = `PRODUCT BRIEF:\\n${brief}",
+  "const flavourDir = path.join(__dirname, 'renderer', 'data', 'flavour-toolkit');\n    const flavourData = {};\n    for (const file of ['compounds.json','ingredients.json','interactions.json','masking.json','processes.json','products.json']) { try { flavourData[file.replace('.json','')] = JSON.parse(fs.readFileSync(path.join(flavourDir,file),'utf8')); } catch (_) {} }\n    const user = `PRODUCT BRIEF:\\n${brief}");
+patchOnce('main.js',
+  "TARGET BATCH: ${batchKg} kg.\\n\\nTDS EXTRACTION",
+  "TARGET BATCH: ${batchKg} kg.\\n\\nUSER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):\\n${JSON.stringify(gcms)}\\n\\nFLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):\\n${JSON.stringify(flavourData)}\\n\\nTDS EXTRACTION");
+console.log('Added GC-MS/GC-O CSV analysis, Ingredient Intelligence aroma data, and GC-MS evidence routing to Cloud and Local Formula Engines.');
