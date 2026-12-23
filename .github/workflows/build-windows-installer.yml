@@ -88,8 +88,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Python desktop bridge formula generation test failed.' }
           $formula = $formulaRaw | ConvertFrom-Json
           if (!$formula.ok -or !$formula.result.best_recipe.lines) { throw 'Python desktop bridge formula output is incomplete.' }
+          python -c "from amaak_webkit import atlas; from pathlib import Path; print('Atlas data directory:', atlas.DATA_DIR); print('Atlas data files:', sorted(p.name for p in Path(atlas.DATA_DIR).glob('*.json')))"
+          if ($LASTEXITCODE -ne 0) { throw 'Companion Atlas package import/data path failed.' }
           $atlasRaw = '{"operation":"atlas_catalog"}' | python -m amaak.desktop_bridge
-          if ($LASTEXITCODE -ne 0) { throw 'Companion Atlas catalogue failed.' }
+          if ($LASTEXITCODE -ne 0) { Write-Host ($atlasRaw -join [Environment]::NewLine); throw 'Companion Atlas catalogue failed.' }
           $atlas = $atlasRaw | ConvertFrom-Json
           if (!$atlas.ok -or $atlas.result.ingredient_count -lt 100 -or $atlas.result.recipe_count -lt 200) { throw 'Companion Atlas data is incomplete.' }
           $profileRaw = '{"operation":"atlas_profile","lines":[{"ingredient":"salt","pct":30},{"ingredient":"garlic_powder","pct":20}],"application":{"type":"topical","pick":7}}' | python -m amaak.desktop_bridge
