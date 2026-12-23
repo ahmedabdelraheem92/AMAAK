@@ -7,7 +7,7 @@ function once(s,a,b,label){const n=s.split(a).length-1;if(n!==1)throw Error(labe
 
 const pkg=JSON.parse(read('package.json'));
 pkg.dependencies={...(pkg.dependencies||{}),'@siwc/local':'file:vendor/siwc-local'};
-pkg.devDependencies={...(pkg.devDependencies||{}),'@types/node':'^22.15.30','@types/proper-lockfile':'^4.1.4','typescript':'^5.8.3'};
+pkg.devDependencies={...(pkg.devDependencies||{}),'@types/node':'^22.15.30','@types/proper-lockfile':'^4.1.4','typescript':'^5.8.3','esbuild':'^0.25.0'};
 pkg.scripts={...(pkg.scripts||{}),'build:siwc':'node scripts/build-siwc.js','test:siwc':'node --test tests/siwc-bridge.test.js'};
 pkg.build=pkg.build||{};
 pkg.build.files=Array.isArray(pkg.build.files)?pkg.build.files:[];
@@ -22,6 +22,12 @@ const tsc=path.join(root,'node_modules','typescript','bin','tsc');
 if(!fs.existsSync(path.join(vendor,'src','index.ts')))throw Error('Pinned OpenAI SIWC SDK source missing.');
 const r=spawnSync(process.execPath,[tsc,'-p',path.join(vendor,'tsconfig.json')],{cwd:root,stdio:'inherit'});
 if(r.status!==0)process.exit(r.status||1);
+const esbuild=path.join(root,'node_modules','esbuild','bin','esbuild');
+const bundle=path.join(vendor,'bundle','index.js');
+fs.mkdirSync(path.dirname(bundle),{recursive:true});
+const b=spawnSync(process.execPath,[esbuild,path.join(vendor,'dist','index.js'),'--bundle','--platform=node','--format=esm','--target=node22','--outfile='+bundle],{cwd:root,stdio:'inherit'});
+if(b.status!==0)process.exit(b.status||1);
+if(!fs.existsSync(bundle))throw Error('Standalone SIWC ESM bundle was not created.');
 const dest=path.join(root,'node_modules','@siwc','local');
 // npm installs file: dependencies as links. Electron Builder may not package the
 // linked workspace target reliably, so replace the link with a real package folder.
@@ -44,7 +50,7 @@ r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {"
   let siwcPromise=null;
   async function getSIWC(){
     if(!siwcPromise){
-      const sdkEntry=app.isPackaged?path.join(process.resourcesPath,'siwc-local','dist','index.js'):path.join(__dirname,'node_modules','@siwc','local','dist','index.js');
+      const sdkEntry=app.isPackaged?path.join(process.resourcesPath,'siwc-local','bundle','index.js'):path.join(__dirname,'node_modules','@siwc','local','dist','index.js');
       const sdkImport=app.isPackaged?require('node:url').pathToFileURL(sdkEntry).href:'@siwc/local';
       siwcPromise=import(sdkImport).then(({createChatGPT})=>{
       const available=()=>{
