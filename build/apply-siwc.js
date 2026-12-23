@@ -8,7 +8,7 @@ function once(s,a,b,label){const n=s.split(a).length-1;if(n!==1)throw Error(labe
 const pkg=JSON.parse(read('package.json'));
 pkg.dependencies={...(pkg.dependencies||{}),'@siwc/local':'file:vendor/siwc-local'};
 pkg.devDependencies={...(pkg.devDependencies||{}),'@types/node':'^22.15.30','@types/proper-lockfile':'^4.1.4','typescript':'^5.8.3'};
-pkg.scripts={...(pkg.scripts||{}),'build:siwc':'node scripts/build-siwc.js','test:siwc':'node --test vendor/siwc-local/test tests/siwc-bridge.test.js'};
+pkg.scripts={...(pkg.scripts||{}),'build:siwc':'node scripts/build-siwc.js','test:siwc':'node --test tests/siwc-bridge.test.js'};
 write('package.json',JSON.stringify(pkg,null,2)+'\n');
 
 write('vendor/siwc-local/tsconfig.json',JSON.stringify({compilerOptions:{target:'ES2022',lib:['ES2022','DOM'],module:'NodeNext',moduleResolution:'NodeNext',rootDir:'src',outDir:'dist',strict:true,skipLibCheck:true,declaration:true,declarationMap:true,sourceMap:true,types:['node'],esModuleInterop:true},include:['src/**/*.ts']},null,2)+'\n');
