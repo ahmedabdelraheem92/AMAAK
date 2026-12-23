@@ -88,6 +88,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Python desktop bridge formula generation test failed.' }
           $formula = $formulaRaw | ConvertFrom-Json
           if (!$formula.ok -or !$formula.result.best_recipe.lines) { throw 'Python desktop bridge formula output is incomplete.' }
+          $atlasRaw = '{"operation":"atlas_catalog"}' | python -m amaak.desktop_bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Companion Atlas catalogue failed.' }
+          $atlas = $atlasRaw | ConvertFrom-Json
+          if (!$atlas.ok -or $atlas.result.ingredient_count -lt 100 -or $atlas.result.recipe_count -lt 200) { throw 'Companion Atlas data is incomplete.' }
+          $profileRaw = '{"operation":"atlas_profile","lines":[{"ingredient":"salt","pct":30},{"ingredient":"garlic_powder","pct":20}],"application":{"type":"topical","pick":7}}' | python -m amaak.desktop_bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Companion Atlas profile and checks failed.' }
+          $profile = $profileRaw | ConvertFrom-Json
+          if (!$profile.ok -or !$profile.result.checks) { throw 'Companion Atlas checks output is incomplete.' }
+          $engineRaw = '{"operation":"web_engine_catalog"}' | python -m amaak.desktop_bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Companion aroma engine catalogue failed.' }
+          $engine = $engineRaw | ConvertFrom-Json
+          if (!$engine.ok -or $engine.result.compound_count -lt 30) { throw 'Companion aroma engine data is incomplete.' }
 
       - name: Build standalone Windows Python R&D engine
         working-directory: source/amaak_flv
@@ -97,7 +109,7 @@ jobs:
           python -m pip install pyinstaller==6.16.0
           $dist = 'apps/amaak-desktop/runtime/flavour'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          python -m PyInstaller --onefile --clean --name amaak-flavour --distpath $dist --workpath "$env:RUNNER_TEMP/amaak-pyinstaller-work" --specpath "$env:RUNNER_TEMP/amaak-pyinstaller-spec" --paths . --add-data "$((Resolve-Path 'amaak/data').Path);amaak/data" amaak/desktop_bridge.py
+          python -m PyInstaller --onefile --clean --name amaak-flavour --distpath $dist --workpath "$env:RUNNER_TEMP/amaak-pyinstaller-work" --specpath "$env:RUNNER_TEMP/amaak-pyinstaller-spec" --paths . --add-data "$((Resolve-Path 'amaak/data').Path);amaak/data" --add-data "$((Resolve-Path 'amaak_webkit/data').Path);amaak_webkit/data" amaak/desktop_bridge.py
           if ($LASTEXITCODE -ne 0) { throw 'PyInstaller could not bundle the Python R&D engine.' }
           $exe = Join-Path $dist 'amaak-flavour.exe'
           if (!(Test-Path $exe)) { throw 'Bundled Python R&D executable is missing.' }
