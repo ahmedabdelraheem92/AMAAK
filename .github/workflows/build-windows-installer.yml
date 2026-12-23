@@ -397,7 +397,7 @@ jobs:
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: npm run dist:offline
 
-      - name: Verify compact NSIS installer
+      - name: Verify compact NSIS installer and packaged ChatGPT SDK
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
@@ -405,6 +405,18 @@ jobs:
           if (-not $setup) { throw 'NSIS setup executable was not produced.' }
           if ($setup.Length -ge 2GB) { throw 'Core NSIS setup unexpectedly exceeds 2 GB.' }
           if (Test-Path 'dist/win-unpacked/resources/runtime') { throw 'Runtime was embedded in NSIS. Expected a sidecar runtime bundle.' }
+          $asar = 'dist/win-unpacked/resources/app.asar'
+          if (!(Test-Path $asar)) { throw 'Packaged app.asar is missing.' }
+          @'
+          const asar = require('@electron/asar');
+          (async () => {
+            const files = await asar.listPackage('dist/win-unpacked/resources/app.asar');
+            const required = ['vendor/siwc-local/dist/index.js', 'remote-ai.js'];
+            for (const item of required) if (!files.some(x => x.replace(/\\\\/g,'/').endsWith(item))) throw new Error('Required ChatGPT runtime file missing from app.asar: '+item);
+            console.log('Packaged ChatGPT SDK verified inside app.asar.');
+          })().catch(e => { console.error(e); process.exit(1); });
+          '@ | node
+          if ($LASTEXITCODE -ne 0) { throw 'ChatGPT SDK packaging verification failed.' }
           Write-Host "Core setup size: $([math]::Round($setup.Length / 1MB, 1)) MB"
 
       - name: Create ZIP64 offline runtime bundle and bootstrap installer
