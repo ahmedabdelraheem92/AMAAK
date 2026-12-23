@@ -389,6 +389,16 @@ jobs:
           foreach ($file in @('resources/runtime/ollama/ollama.exe','resources/runtime/ocr/tesseract.exe','resources/runtime/ocr/tessdata/eng.traineddata','resources/runtime/flavour/amaak-flavour.exe','resources/runtime/manifest.json')) {
             if (!(Test-Path (Join-Path $installDir $file))) { throw "Installed runtime file missing: $file" }
           }
+          $pythonExe = Join-Path $installDir 'resources/runtime/flavour/amaak-flavour.exe'
+          $pythonCatalogRaw = '{"operation":"atlas_catalog"}' | & $pythonExe
+          if ($LASTEXITCODE -ne 0) { throw 'Installed offline Python Atlas operation failed.' }
+          $pythonCatalog = $pythonCatalogRaw | ConvertFrom-Json
+          if (!$pythonCatalog.ok -or $pythonCatalog.result.ingredient_count -lt 100 -or $pythonCatalog.result.recipe_count -lt 200) { throw 'Installed offline Python Atlas data is incomplete.' }
+          $pythonFormulaRaw = '{"operation":"formulate","product":"seasoning"}' | & $pythonExe
+          if ($LASTEXITCODE -ne 0) { throw 'Installed offline Python formula generation failed.' }
+          $pythonFormula = $pythonFormulaRaw | ConvertFrom-Json
+          if (!$pythonFormula.ok -or !$pythonFormula.result.best_recipe.lines) { throw 'Installed offline Python formula output is incomplete.' }
+          Write-Host 'Installed offline Python toolkit passed Atlas and formula smoke tests.'
           $appProcess = Start-Process -FilePath $appExe -ArgumentList @('--disable-gpu') -PassThru
           Start-Sleep -Seconds 20
           $running = Get-Process -Id $appProcess.Id -ErrorAction SilentlyContinue
