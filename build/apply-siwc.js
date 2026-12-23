@@ -43,7 +43,10 @@ let r=read('remote-ai.js');
 r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {",`function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {
   let siwcPromise=null;
   async function getSIWC(){
-    if(!siwcPromise)siwcPromise=import('@siwc/local').then(({createChatGPT})=>{
+    if(!siwcPromise){
+      const sdkEntry=app.isPackaged?path.join(process.resourcesPath,'siwc-local','dist','index.js'):path.join(__dirname,'node_modules','@siwc','local','dist','index.js');
+      const sdkImport=app.isPackaged?require('node:url').pathToFileURL(sdkEntry).href:'@siwc/local';
+      siwcPromise=import(sdkImport).then(({createChatGPT})=>{
       const available=()=>{
         if(!safeStorage.isEncryptionAvailable())return false;
         if(process.platform==='linux')return ['gnome_libsecret','kwallet','kwallet5','kwallet6'].includes(safeStorage.getSelectedStorageBackend());
@@ -60,7 +63,8 @@ r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {"
         storageDir:path.join(app.getPath('userData'),'chatgpt'),credentialEncryption,
         openBrowser:async url=>{const u=new URL(url);if(u.origin!=='https://auth.openai.com')throw Error('Unexpected ChatGPT sign-in destination.');await require('electron').shell.openExternal(u.href);}
       });
-    }).catch(e=>{siwcPromise=null;throw e;});
+      }).catch(e=>{siwcPromise=null;throw e;});
+    }
     return siwcPromise;
   }
   async function chatGPTStatus(){
