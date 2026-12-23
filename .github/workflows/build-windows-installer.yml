@@ -217,6 +217,15 @@ jobs:
           cache: npm
           cache-dependency-path: source/amaak_flv/apps/amaak-desktop/package-lock.json
 
+      - name: Repair and pin the published OpenAI JavaScript SDK version
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --include=dev --save-exact openai@7.80.0
+          if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the published OpenAI SDK release 7.80.0.' }
+          node -e "const p=require('./package.json'); const l=require('./package-lock.json'); if (p.dependencies?.openai !== '7.80.0' && p.devDependencies?.openai !== '7.80.0') throw new Error('package.json does not pin openai 7.80.0'); if (l.packages?.['node_modules/openai']?.version !== '7.80.0') throw new Error('package-lock.json does not resolve openai 7.80.0'); console.log('OpenAI SDK dependency pinned to published version 7.80.0.');"
+          if ($LASTEXITCODE -ne 0) { throw 'OpenAI SDK version consistency check failed.' }
+
       - name: Regenerate and validate the complete npm lockfile
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
