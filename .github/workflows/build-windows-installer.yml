@@ -49,6 +49,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Python R&D Toolkit integration overlay failed.' }
           if (!(Test-Path 'source/amaak_flv/amaak/desktop_bridge.py')) { throw 'Python desktop bridge was not copied into the toolkit package.' }
 
+      - name: Validate Python Toolkit Electron integration
+        shell: pwsh
+        run: |
+          $app = 'source/amaak_flv/apps/amaak-desktop'
+          foreach ($file in @('main.js','preload.js','renderer/js/main.js','renderer/js/python-toolkit.js')) {
+            node --check (Join-Path $app $file)
+            if ($LASTEXITCODE -ne 0) { throw "JavaScript syntax check failed: $file" }
+          }
+          $index = Get-Content (Join-Path $app 'renderer/index.html') -Raw
+          $main = Get-Content (Join-Path $app 'main.js') -Raw
+          $preload = Get-Content (Join-Path $app 'preload.js') -Raw
+          foreach ($marker in @('id="v-python-tools"','id="pyGenerate"','id="pyAnalyse"','id="pyGCMSRun"','id="pyInteractionsRun"','id="pyKineticsRun"','js/python-toolkit.js')) {
+            if (!$index.Contains($marker)) { throw "Python Toolkit UI marker missing: $marker" }
+          }
+          if (!$main.Contains("ipcMain.handle('flavour:run'") -or !$preload.Contains("flavour: { status:")) { throw 'Python Toolkit main/preload IPC bridge is missing.' }
+          if (!(Test-Path 'build/python/desktop_bridge.py') -or !(Test-Path 'build/python/python-toolkit.js')) { throw 'Python Toolkit source files are missing from the repository.' }
+          Write-Host 'Python Toolkit Electron IPC, navigation, UI and renderer syntax checks passed.'
+
       - name: Set up Python for deterministic toolkit tests and packaging
         uses: actions/setup-python@v6
         with:
