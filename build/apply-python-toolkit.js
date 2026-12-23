@@ -7,7 +7,7 @@ const write=(p,s)=>{fs.mkdirSync(path.dirname(path.join(root,p)),{recursive:true
 function patch(rel,before,after){const s=read(rel),i=s.indexOf(before);if(i<0||s.indexOf(before,i+before.length)>=0)throw new Error('Expected exactly one Python Toolkit patch marker in '+rel+': '+before.slice(0,100));write(rel,s.slice(0,i)+after+s.slice(i+before.length));}
 const bridgeSource=path.resolve(__dirname,'python','desktop_bridge.py');
 if(!fs.existsSync(bridgeSource))throw new Error('Python bridge source is missing: '+bridgeSource);
-const pythonPackage=path.resolve(root,'..','amaak');
+const pythonPackage=path.resolve(root,'..','..','amaak');
 if(!fs.existsSync(pythonPackage))throw new Error('The original Python package is missing from the source archive: '+pythonPackage);
 fs.copyFileSync(bridgeSource,path.join(pythonPackage,'desktop_bridge.py'));
 patch('main.js',"const os = require('node:os');","const os = require('node:os');\nconst { spawn } = require('node:child_process');");
