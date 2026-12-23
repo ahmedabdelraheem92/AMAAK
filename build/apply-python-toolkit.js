@@ -10,6 +10,30 @@ if(!fs.existsSync(bridgeSource))throw new Error('Python bridge source is missing
 const pythonPackage=path.resolve(root,'..','..','amaak');
 if(!fs.existsSync(pythonPackage))throw new Error('The original Python package is missing from the source archive: '+pythonPackage);
 fs.copyFileSync(bridgeSource,path.join(pythonPackage,'desktop_bridge.py'));
+
+const webSource=path.resolve(root,'..','amaak-web','amaak');
+const webData=path.resolve(root,'..','amaak-web','data');
+const webPackage=path.resolve(root,'..','..','amaak_webkit');
+if(!fs.existsSync(webSource)||!fs.existsSync(webData))throw new Error('The companion AMAAK web Python package/data are missing.');
+fs.mkdirSync(path.join(webPackage,'data'),{recursive:true});
+for(const file of ['__init__.py','atlas.py','engine.py','recipe.py']){
+  const src=path.join(webSource,file);
+  if(!fs.existsSync(src))throw new Error('Missing companion Python module: '+src);
+  let body=fs.readFileSync(src,'utf8');
+  if(file==='atlas.py'||file==='engine.py'){
+    const oldDir='DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")';
+    const newDir='DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")';
+    if(!body.includes(oldDir))throw new Error('Could not relocate companion Python data path in '+file);
+    body=body.replace(oldDir,newDir);
+  }
+  fs.writeFileSync(path.join(webPackage,file),body,'utf8');
+}
+for(const file of fs.readdirSync(webData)){
+  if(file.endsWith('.json'))fs.copyFileSync(path.join(webData,file),path.join(webPackage,'data',file));
+}
+for(const file of ['atlas.json','recipes.json','pairings.json','flavour.json','compounds.json','ingredients.json','model.json']){
+  if(!fs.existsSync(path.join(webPackage,'data',file)))throw new Error('Companion atlas data missing: '+file);
+}
 patch('main.js',"const os = require('os');","const os = require('node:os');\nconst { spawn } = require('node:child_process');");
 patch('main.js',"const FILTERS = { attar: [{ name: 'AMAAK formula', extensions: ['attar'] }], backup: [{ name: 'AMAAK backup', extensions: ['attarbackup'] }], csv: [{ name: 'CSV', extensions: ['csv'] }], pdf: [{ name: 'PDF', extensions: ['pdf'] }] };","const FILTERS = { attar: [{ name: 'AMAAK formula', extensions: ['attar'] }], backup: [{ name: 'AMAAK backup', extensions: ['attarbackup'] }], csv: [{ name: 'CSV', extensions: ['csv'] }], md: [{ name: 'Markdown report', extensions: ['md'] }], pdf: [{ name: 'PDF', extensions: ['pdf'] }] };");
 const ipc=[
