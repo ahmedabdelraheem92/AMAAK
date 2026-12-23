@@ -40,6 +40,33 @@ jobs:
           node build/apply-formulation-intelligence.js source/amaak_flv/apps/amaak-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Formulation intelligence overlay failed.' }
 
+      - name: Validate embedded Flavour Toolkit and GC-MS scripts
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          $validation = @'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const html = fs.readFileSync('renderer/flavour-lab.html', 'utf8');
+          const inline = [...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+          if (inline.length < 2) throw new Error('Expected embedded Flavour engine and GC-MS scripts.');
+          inline.forEach((m, i) => new vm.Script(m[1], { filename: 'flavour-lab-inline-' + i + '.js' }));
+          for (const file of ['ai-routing.js','flavour-bridge.js','ingredient-intelligence.js','cloud-formula.js','knowledge.js','remote-ai.js']) {
+            new vm.Script(fs.readFileSync('renderer/js/' + file, 'utf8'), { filename: file });
+          }
+          const names = ['compounds','ingredients','interactions','masking','processes','products'];
+          for (const name of names) JSON.parse(fs.readFileSync('renderer/data/flavour-toolkit/' + name + '.json', 'utf8'));
+          const wrapped = fs.readFileSync('renderer/data/flavour-toolkit-data.js', 'utf8');
+          const data = JSON.parse(wrapped.replace(/^window\\.AMAAK_FLAVOUR_DATA\\s*=\\s*/, '').replace(/;\\s*$/, ''));
+          if (!data.ingredients.ingredients.length || !data.compounds.compounds.length || !data.interactions.rules.length || !data.masking.advice.length) throw new Error('Flavour Toolkit datasets are incomplete.');
+          const index = fs.readFileSync('renderer/index.html', 'utf8');
+          if (!index.includes('data-v="flavour-lab"') || !index.includes('id="v-flavour-lab"') || !index.includes('id="flavourLabFrame"')) throw new Error('Flavour Lab desktop view is not connected.');
+          if (!html.includes('id="gcmsCsv"') || !html.includes('AMAAK_GCMS_PROFILE')) throw new Error('GC-MS import bridge is missing.');
+          console.log('Flavour Toolkit validation passed: inline JavaScript syntax, datasets, desktop view, Formula Bench bridge and GC-MS path.');
+          '@
+          $validation | node
+          if ($LASTEXITCODE -ne 0) { throw 'Flavour Toolkit / GC-MS integration validation failed.' }
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
