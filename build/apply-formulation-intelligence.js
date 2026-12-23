@@ -162,3 +162,96 @@ const routingTest = [
 write('tests/ai-routing.test.js', routingTest + '\n');
 const routingPkg=JSON.parse(read('package.json')); routingPkg.scripts['test:ai-routing']='node tests/ai-routing.test.js'; write('package.json', JSON.stringify(routingPkg,null,2)+'\n');
 console.log('Added unified Cloud/Ollama routing, TDS v2 compatibility and routing tests.');
+
+
+const flavourLabSource = path.resolve(root, '../flavour-lab/FlavourAromaLab.html');
+if (!fs.existsSync(flavourLabSource)) throw new Error('The attached AMAAK Flavour Toolkit source is missing: ' + flavourLabSource);
+const flavourLabHtml = fs.readFileSync(flavourLabSource, 'utf8');
+const flavourLabBridge = [
+  'document.getElementById("bRun").addEventListener("click", () => {',
+  '  setTimeout(() => {',
+  '    const out = document.getElementById("bOut");',
+  '    if (!out || out.querySelector("#sendToAMAAK")) return;',
+  '    const button = document.createElement("button"); button.id = "sendToAMAAK"; button.className = "btn";',
+  '    button.textContent = "Send normalized blend to AMAAK Formula Bench"; out.prepend(button);',
+  '  }, 0);',
+  '});',
+  'document.getElementById("bOut").addEventListener("click", event => {',
+  '  if (!event.target.closest("#sendToAMAAK")) return;',
+  '  const blend = readBlend().filter(x => x.pct > 0).map(x => ({ key: x.key, name: allIng()[x.key]?.name || x.key, pct: x.pct }));',
+  '  parent.postMessage({ type: "AMAAK_FLAVOUR_BLEND", blend }, "*");',
+  '});'
+].join('\n');
+const flavourMarker = 'document.getElementById("bRun").onclick=runBlend;';
+if (!flavourLabHtml.includes(flavourMarker)) throw new Error('Flavour Toolkit blend action marker not found.');
+const integratedFlavourHtml = flavourLabHtml.replace(flavourMarker, flavourMarker + '\n' + flavourLabBridge);
+write('renderer/flavour-lab.html', integratedFlavourHtml);
+const flavourDataDir = path.join(root, 'renderer', 'data', 'flavour-toolkit');
+fs.mkdirSync(flavourDataDir, { recursive: true });
+for (const file of ['compounds.json','ingredients.json','interactions.json','masking.json','processes.json','products.json']) {
+  const source = path.resolve(root, '../..', 'amaak', 'data', file);
+  if (!fs.existsSync(source)) throw new Error('Flavour Toolkit data file missing: ' + source);
+  fs.copyFileSync(source, path.join(flavourDataDir, file));
+}
+patchOnce('renderer/index.html',
+  '<button data-v="atlas"><svg><use href="#i-leaf"/></svg><span>Spice atlas</span></button>',
+  '<button data-v="atlas"><svg><use href="#i-leaf"/></svg><span>Spice atlas</span></button>\n   <button data-v="flavour-lab"><svg><use href="#i-flask"/></svg><span>Flavour & Aroma Lab</span></button>');
+patchOnce('renderer/index.html',
+  '  <section class="view" id="v-ai-web" aria-label="AI and web research">',
+  '  <section class="view" id="v-flavour-lab" aria-label="Flavour and Aroma Lab"><div class="vhead"><div><h1>Flavour & Aroma Lab</h1><p>Volatile profile, aroma interactions, thermal retention, storage screening and target-profile blend design. Seed data are assumptions until replaced with measured data.</p></div></div><iframe id="flavourLabFrame" title="AMAAK Flavour and Aroma Toolkit" src="flavour-lab.html" style="width:100%;height:calc(100vh - 190px);min-height:680px;border:1px solid var(--line);border-radius:12px;background:#fff"></iframe></section>\n  <section class="view" id="v-ai-web" aria-label="AI and web research">');
+patchOnce('renderer/js/main.js',
+  "A.VIEWS = ['bench', 'formulas', 'atlas', 'library',",
+  "A.VIEWS = ['bench', 'formulas', 'atlas', 'flavour-lab', 'library',");
+patchOnce('renderer/js/main.js',
+  "const ALLV = [...A.VIEWS, 'settings'];",
+  "const ALLV = [...A.VIEWS, 'settings'];");
+patchOnce('main.js',
+  "'About AMAAK': 'عن عطار' };",
+  "'About AMAAK': 'عن عطار', 'Flavour & Aroma Lab': 'مختبر النكهات والروائح' };");
+patchOnce('main.js',
+  "['Bench', 'bench' ], [ 'My formulas', 'formulas' ], [ 'Spice atlas', 'atlas' ],",
+  "['Bench', 'bench' ], [ 'My formulas', 'formulas' ], [ 'Spice atlas', 'atlas' ], [ 'Flavour & Aroma Lab', 'flavour-lab' ],");
+patchOnce('renderer/index.html',
+  '<script src="js/ai-routing.js"></script>',
+  '<script src="js/ai-routing.js"></script>\n<script src="js/flavour-bridge.js"></script>');
+const flavourBridge = [
+"'use strict';",
+"(() => {",
+"  window.addEventListener('message', event => {",
+"    const frame = document.getElementById('flavourLabFrame');",
+"    if (!frame || event.source !== frame.contentWindow || event.data?.type !== 'AMAAK_FLAVOUR_BLEND') return;",
+"    const incoming = Array.isArray(event.data.blend) ? event.data.blend : [];",
+"    if (!incoming.length) { A.toast('The Flavour Toolkit returned an empty blend.'); return; }",
+"    const total = incoming.reduce((sum, item) => sum + Math.max(0, Number(item.pct) || 0), 0);",
+"    if (!(total > 0)) { A.toast('The Flavour Toolkit blend has no positive inclusion values.'); return; }",
+"    const custom = A.store.get('custom', {}), lines = [];",
+"    for (const item of incoming) {",
+"      const key = String(item.key || 'flavour').replace(/[^a-z0-9_]/gi, '_').toLowerCase();",
+"      const name = String(item.name || item.key || 'Flavour ingredient').slice(0, 120);",
+"      let match = A.ALL.find(x => x.id === key || A.norm(x.name) === A.norm(name));",
+"      let id = match?.id;",
+"      if (!id) {",
+"        id = 'flv_' + key;",
+"        if (!custom[id]) custom[id] = { id, name, kind: 'botanical', group: 'Flavour Toolkit import', col: '#9a7b42', potency: 2, p: new Array(A.AX.length).fill(0), note: 'Imported from Flavour Toolkit. Aroma compound concentrations and sensory profile are not supplier-verified.' };",
+"      }",
+"      lines.push({ id, q: Math.round((Number(item.pct) / total * 100) * 10000) / 10000 });",
+"    }",
+"    A.store.set('custom', custom); A.reloadIngredients();",
+"    A.setBench({ ...A.blank(), name: 'Flavour Toolkit blend', unit: 'pct', lines, src: 'AMAAK Flavour & Aroma Lab', notes: 'Imported as normalized blend percentages. Confirm ingredient identities, actual GC-MS data, sensory profile and process retention before scale-up.' }, true, 'Flavour Toolkit blend sent to Formula Bench.');",
+"  });",
+"})();"
+].join('\n');
+write('renderer/js/flavour-bridge.js', flavourBridge + '\n');
+patchOnce('remote-ai.js',
+  "function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {",
+  "function loadFlavourToolkitData() {\n  const dir = path.join(__dirname, 'renderer', 'data', 'flavour-toolkit');\n  const out = {};\n  for (const file of ['compounds.json','ingredients.json','interactions.json','masking.json','processes.json','products.json']) {\n    try { out[file.replace('.json','')] = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')); } catch (_) {}\n  }\n  return out;\n}\nfunction register({ ipcMain, app, safeStorage, retrieveKnowledge }) {");
+patchOnce('remote-ai.js',
+  "const evidence = await gatherEvidence(brief, 8, 6), s = readSettings();",
+  "const evidence = await gatherEvidence(brief, 8, 6), s = readSettings();\n      const flavourToolkit = loadFlavourToolkitData();");
+patchOnce('remote-ai.js',
+  "PRODUCT BRIEF:\\n${brief}\\nTARGET BATCH:",
+  "PRODUCT BRIEF:\\n${brief}\\n\\nAMAAK FLAVOUR TOOLKIT DATA (seed dataset, not verified supplier assays or measured GC-MS):\\n${JSON.stringify(flavourToolkit)}\\nTARGET BATCH:");
+patchOnce('remote-ai.js',
+  "return { ok: true, formula, validation, sources: evidence.sources,",
+  "return { ok: true, formula, validation, flavourToolkitIncluded: Object.keys(flavourToolkit).length > 0, sources: evidence.sources,");
+console.log('Integrated Flavour & Aroma Lab into the desktop UI, Formula Bench bridge, and cloud formulation context.');
