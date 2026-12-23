@@ -100,6 +100,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Companion aroma engine catalogue failed.' }
           $engine = $engineRaw | ConvertFrom-Json
           if (!$engine.ok -or $engine.result.compound_count -lt 30) { throw 'Companion aroma engine data is incomplete.' }
+          $recipeRaw = '{"operation":"web_recipe_generate","target_id":"kofta_grill","max_items":6}' | python -m amaak.desktop_bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Companion legacy recipe optimizer failed.' }
+          $recipe = $recipeRaw | ConvertFrom-Json
+          if (!$recipe.ok -or !$recipe.result.items -or !$recipe.result.analysis) { throw 'Companion recipe optimizer output is incomplete.' }
+          $reportRaw = '{"operation":"web_flavour_report","items":[{"ingredient":"salt","pct":30},{"ingredient":"garlic","pct":20},{"ingredient":"paprika","pct":50}],"dose_g_per_kg":30}' | python -m amaak.desktop_bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Companion volatile flavour report failed.' }
+          $report = $reportRaw | ConvertFrom-Json
+          if (!$report.ok -or !$report.result.volatiles -or !$report.result.confidence) { throw 'Companion volatile flavour report output is incomplete.' }
 
       - name: Test companion Atlas and aroma-engine Python modules
         working-directory: source/amaak_flv/apps/amaak-web
