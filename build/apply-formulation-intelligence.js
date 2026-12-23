@@ -338,12 +338,12 @@ patchOnce('remote-ai.js',
 patchOnce('remote-ai.js',
   "const safeFields = (tds.fields || []).filter(f => f && f.status === 'confirmed_in_document'",
   "const safeFields = (tds.fields || []).filter(f => f && ['review_required', 'confirmed_by_reviewer'].includes(f.status)");
-const cloudPromptEscaped = "PRODUCT BRIEF:\\n$brief}\\nTARGET BATCH:";
-const cloudPromptPhysical = ['PRODUCT BRIEF:', '$brief}', 'TARGET BATCH:'].join('\n');
+const cloudPromptEscaped = "PRODUCT BRIEF:\\n${brief}\\nTARGET BATCH:";
+const cloudPromptPhysical = ['PRODUCT BRIEF:', '${brief}', 'TARGET BATCH:'].join('\n');
 const cloudPromptMarker = read('remote-ai.js').includes(cloudPromptEscaped) ? cloudPromptEscaped : cloudPromptPhysical;
 const cloudPromptReplacement = cloudPromptMarker === cloudPromptEscaped
-  ? "PRODUCT BRIEF:\\n$brief}\\n\\nUSER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):\\n$JSON.stringify(gcms)}\\nTARGET BATCH:"
-  : ['PRODUCT BRIEF:', '$brief}', '', 'USER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):', '$JSON.stringify(gcms)}', 'TARGET BATCH:'].join('\n');
+  ? "PRODUCT BRIEF:\\n${brief}\\n\\nUSER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):\\n${JSON.stringify(gcms)}\\nTARGET BATCH:"
+  : ['PRODUCT BRIEF:', '${brief}', '', 'USER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):', '${JSON.stringify(gcms)}', 'TARGET BATCH:'].join('\n');
 patchOnce('remote-ai.js', cloudPromptMarker, cloudPromptReplacement);
 patchOnce('remote-ai.js',
   "kind: 'tds_extraction', field: clamp(f.key, 80), value: Number(f.value), unit: clamp(f.unit, 40)",
@@ -352,17 +352,17 @@ patchOnce('remote-ai.js',
   "return { ok: true, formula, validation, flavourToolkitIncluded:",
   "return { ok: true, formula, validation, gcmsAnalysis: gcms, gcmsAnalysisIncluded: !!gcms, flavourToolkitIncluded:");
 const tick = String.fromCharCode(96);
-const localPromptEscaped = 'const user = ' + tick + 'PRODUCT BRIEF:\\n$brief}';
-const localPromptPhysical = ['const user = ' + tick + 'PRODUCT BRIEF:', '$brief}'].join('\n');
+const localPromptEscaped = 'const user = ' + tick + 'PRODUCT BRIEF:\\n${brief}';
+const localPromptPhysical = ['const user = ' + tick + 'PRODUCT BRIEF:', '${brief}'].join('\n');
 const localPromptMarker = read('main.js').includes(localPromptEscaped) ? localPromptEscaped : localPromptPhysical;
 const flavourPrefix = "const flavourDir = path.join(__dirname, 'renderer', 'data', 'flavour-toolkit');\n    const flavourData = {};\n    for (const file of ['compounds.json','ingredients.json','interactions.json','masking.json','processes.json','products.json']) { try { flavourData[file.replace('.json','')] = JSON.parse(fs.readFileSync(path.join(flavourDir,file),'utf8')); } catch (_) {} }\n";
 patchOnce('main.js', localPromptMarker, flavourPrefix + localPromptMarker);
-const localTdsEscaped = "TARGET BATCH: $batchKg} kg.\\n\\nTDS EXTRACTION";
-const localTdsPhysical = ['TARGET BATCH: $batchKg} kg.', '', 'TDS EXTRACTION'].join('\n');
+const localTdsEscaped = "TARGET BATCH: ${batchKg} kg.\\n\\nTDS EXTRACTION";
+const localTdsPhysical = ['TARGET BATCH: ${batchKg} kg.', '', 'TDS EXTRACTION'].join('\n');
 const localTdsMarker = read('main.js').includes(localTdsEscaped) ? localTdsEscaped : localTdsPhysical;
 const localTdsReplacement = localTdsMarker === localTdsEscaped
-  ? "TARGET BATCH: $batchKg} kg.\\n\\nUSER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):\\n$JSON.stringify(gcms)}\\n\\nFLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):\\n$JSON.stringify(flavourData)}\\n\\nTDS EXTRACTION"
-  : ['TARGET BATCH: $batchKg} kg.', '', 'USER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):', '$JSON.stringify(gcms)}', '', 'FLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):', '$JSON.stringify(flavourData)}', '', 'TDS EXTRACTION'].join('\n');
+  ? "TARGET BATCH: ${batchKg} kg.\\n\\nUSER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):\\n${JSON.stringify(gcms)}\\n\\nFLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):\\n${JSON.stringify(flavourData)}\\n\\nTDS EXTRACTION"
+  : ['TARGET BATCH: ${batchKg} kg.', '', 'USER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):', '${JSON.stringify(gcms)}', '', 'FLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):', '${JSON.stringify(flavourData)}', '', 'TDS EXTRACTION'].join('\n');
 patchOnce('main.js', localTdsMarker, localTdsReplacement);
 patchOnce('main.js',
   '"design_rationale":string,"ingredients":[',
@@ -385,20 +385,20 @@ patchOnce('renderer/js/cloud-formula.js',
 patchOnce('renderer/js/cloud-formula.js',
   "'CLOUD AI EVIDENCE:'",
   "'AI EVIDENCE:'");
-const srcOld = "src: " + tick + "Cloud AI proposal ($pack.provider})" + tick;
-const srcNew = "src: " + tick + "$pack.engine === 'local' ? 'Local Ollama' : 'Cloud AI'} proposal ($pack.provider})" + tick;
+const srcOld = "src: " + tick + "Cloud AI proposal (${pack.provider})" + tick;
+const srcNew = "src: " + tick + "${pack.engine === 'local' ? 'Local Ollama' : 'Cloud AI'} proposal (${pack.provider})" + tick;
 patchOnce('renderer/js/cloud-formula.js', srcOld, srcNew);
 patchOnce('renderer/js/cloud-formula.js',
   "tags: ['cloud-ai', 'proposal', 'requires-validation']",
   "tags: ['ai', pack.engine || 'cloud', 'proposal', 'requires-validation']");
-const tdsNotesOld = "const tdsNotes = (pack.formula.tds_alignment || []).map(x => " + tick + "TDS $x.parameter}: $x.observed_value ?? ''} $x.unit || ''} | $x.status} | $x.impact_on_design || ''}" + tick + ");";
-const tdsNotesNew = tdsNotesOld + "\n    const gcmsNotes = (pack.gcmsAnalysis?.rows || []).map(x => " + tick + "GC-MS $x.name}: $x.concentration_mg_kg} mg/kg, OAV $x.oav ?? 'not calculated'}, GC-O $x.gcgo_intensity ?? 'not supplied'}" + tick + ");";
+const tdsNotesOld = "const tdsNotes = (pack.formula.tds_alignment || []).map(x => " + tick + "TDS ${x.parameter}: ${x.observed_value ?? ''} ${x.unit || ''} | ${x.status} | ${x.impact_on_design || ''}" + tick + ");";
+const tdsNotesNew = tdsNotesOld + "\n    const gcmsNotes = (pack.gcmsAnalysis?.rows || []).map(x => " + tick + "GC-MS ${x.name}: ${x.concentration_mg_kg} mg/kg, OAV ${x.oav ?? 'not calculated'}, GC-O ${x.gcgo_intensity ?? 'not supplied'}" + tick + ");";
 patchOnce('renderer/js/cloud-formula.js', tdsNotesOld, tdsNotesNew);
 patchOnce('renderer/js/cloud-formula.js',
   "'TDS REVERSE ENGINEERING:', ...(tdsNotes.length ? tdsNotes : ['No TDS alignment supplied.']), 'MANUFACTURING PROCESS:'",
   "'TDS REVERSE ENGINEERING:', ...(tdsNotes.length ? tdsNotes : ['No TDS alignment supplied.']), 'USER-SUPPLIED GC-MS / GC-O (review required):', ...(gcmsNotes.length ? gcmsNotes : ['No GC-MS data supplied.']), 'MANUFACTURING PROCESS:'");
-const generatedOld = "Generated by " + tick + "$pack.provider} / $pack.model}. AI proposal only, not approved for production." + tick;
-const generatedNew = "Generated by " + tick + "$pack.provider} / $pack.model} ($pack.engine || 'cloud'}). AI proposal only, not approved for production." + tick;
+const generatedOld = "Generated by " + tick + "${pack.provider} / ${pack.model}. AI proposal only, not approved for production." + tick;
+const generatedNew = "Generated by " + tick + "${pack.provider} / ${pack.model} (${pack.engine || 'cloud'}). AI proposal only, not approved for production." + tick;
 patchOnce('renderer/js/cloud-formula.js', generatedOld, generatedNew);
 patchOnce('renderer/js/flavour-bridge.js',
   "if (!frame || event.source !== frame.contentWindow || event.data?.type !== 'AMAAK_FLAVOUR_BLEND') return;",
