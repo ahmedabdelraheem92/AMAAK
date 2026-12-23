@@ -11,7 +11,7 @@ pkg.devDependencies={...(pkg.devDependencies||{}),'@types/node':'^22.15.30','@ty
 pkg.scripts={...(pkg.scripts||{}),'build:siwc':'node scripts/build-siwc.js','test:siwc':'node --test tests/siwc-bridge.test.js'};
 pkg.build=pkg.build||{};
 pkg.build.files=Array.isArray(pkg.build.files)?pkg.build.files:[];
-if(!pkg.build.files.includes('vendor/siwc-local/dist/**/*'))pkg.build.files.push('vendor/siwc-local/dist/**/*');
+for(const pattern of ['**/*','vendor/siwc-local/dist/**/*','node_modules/@siwc/local/**/*']) if(!pkg.build.files.includes(pattern)) pkg.build.files.push(pattern);
 write('package.json',JSON.stringify(pkg,null,2)+'\n');
 
 write('vendor/siwc-local/tsconfig.json',JSON.stringify({compilerOptions:{target:'ES2022',lib:['ES2022','DOM'],module:'NodeNext',moduleResolution:'NodeNext',rootDir:'src',outDir:'dist',strict:true,skipLibCheck:true,declaration:true,declarationMap:true,sourceMap:true,types:['node'],esModuleInterop:true},include:['src/**/*.ts']},null,2)+'\n');
@@ -28,14 +28,14 @@ if(fs.realpathSync(vendor)!==fs.realpathSync(dest)){
  fs.copyFileSync(path.join(vendor,'package.json'),path.join(dest,'package.json'));
  fs.copyFileSync(path.join(vendor,'LICENSE'),path.join(dest,'LICENSE'));
 }
-console.log('Pinned official @siwc/local SDK compiled for Electron main process.');
+const entry=path.join(dest,'dist','index.js');\nif(!fs.existsSync(entry))throw Error('Compiled @siwc/local package entry is missing: '+entry);\nconst meta=JSON.parse(fs.readFileSync(path.join(dest,'package.json'),'utf8'));\nif(meta.main!=='./dist/index.js')throw Error('Unexpected @siwc/local package main entry: '+meta.main);\nconsole.log('Pinned official @siwc/local SDK compiled and installed at '+entry);
 `);
 
 let r=read('remote-ai.js');
 r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {",`function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {
   let siwcPromise=null;
   async function getSIWC(){
-    if(!siwcPromise)siwcPromise=import(require('node:url').pathToFileURL(path.join(__dirname,'vendor','siwc-local','dist','index.js')).href).then(({createChatGPT})=>{
+    if(!siwcPromise)siwcPromise=import('@siwc/local').then(({createChatGPT})=>{
       const available=()=>{
         if(!safeStorage.isEncryptionAvailable())return false;
         if(process.platform==='linux')return ['gnome_libsecret','kwallet','kwallet5','kwallet6'].includes(safeStorage.getSelectedStorageBackend());
@@ -145,7 +145,7 @@ async function run(){
  assert.notEqual(cipher.toString('utf8'),value);assert.equal(safeStorage.decryptString(cipher),value);
  const old=global.fetch;global.fetch=async()=>{throw Error('network must remain unused in disconnected smoke test');};
  try{
-  const {createChatGPT}=await import(require('node:url').pathToFileURL(path.join(__dirname,'..','vendor','siwc-local','dist','index.js')).href);
+  const {createChatGPT}=await import('@siwc/local');
   const client=createChatGPT({appName:'AMAAK',appId:'amaak-studio',redirectPort:0,storageDir:path.join(root,'chatgpt'),
    credentialEncryption:{id:'electron-safe-storage-v1',isAvailable:()=>safeStorage.isEncryptionAvailable(),encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(Buffer.from(b))},
    openBrowser:async()=>{throw Error('browser must not open in offline smoke test');}});
