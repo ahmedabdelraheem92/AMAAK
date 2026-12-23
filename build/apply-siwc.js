@@ -28,7 +28,11 @@ if(fs.realpathSync(vendor)!==fs.realpathSync(dest)){
  fs.copyFileSync(path.join(vendor,'package.json'),path.join(dest,'package.json'));
  fs.copyFileSync(path.join(vendor,'LICENSE'),path.join(dest,'LICENSE'));
 }
-const entry=path.join(dest,'dist','index.js');\nif(!fs.existsSync(entry))throw Error('Compiled @siwc/local package entry is missing: '+entry);\nconst meta=JSON.parse(fs.readFileSync(path.join(dest,'package.json'),'utf8'));\nif(meta.main!=='./dist/index.js')throw Error('Unexpected @siwc/local package main entry: '+meta.main);\nconsole.log('Pinned official @siwc/local SDK compiled and installed at '+entry);
+const entry=path.join(dest,'dist','index.js');
+if(!fs.existsSync(entry))throw Error('Compiled @siwc/local package entry is missing: '+entry);
+const meta=JSON.parse(fs.readFileSync(path.join(dest,'package.json'),'utf8'));
+if(meta.main!=='./dist/index.js')throw Error('Unexpected @siwc/local package main entry: '+meta.main);
+console.log('Pinned official @siwc/local SDK compiled and installed at '+entry);
 `);
 
 let r=read('remote-ai.js');
