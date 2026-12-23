@@ -80,7 +80,7 @@ jobs:
           foreach ($marker in @('id="chatgptSignIn"','id="chatgptDisconnect"','id="chatgptModelSelect"','value="chatgpt"')) {
             if (!$index.Contains($marker)) { throw "ChatGPT account UI marker missing: $marker" }
           }
-          if (!$remote.Contains("import('@siwc/local')") -or !$remote.Contains("client.streamResponse") -or !$preload.Contains('chatGPTSignIn')) { throw 'ChatGPT SDK/provider IPC bridge is incomplete.' }
+          if (!$remote.Contains("vendor','siwc-local','dist','index.js") -or !$remote.Contains("client.streamResponse") -or !$preload.Contains('chatGPTSignIn')) { throw 'Bundled ChatGPT SDK/provider IPC bridge is incomplete.' }
           if (!(Test-Path (Join-Path $app 'vendor/siwc-local/src/index.ts'))) { throw 'Pinned official SIWC SDK source is missing.' }
           Write-Host 'Sign in with ChatGPT UI, SDK integration, secure IPC and renderer syntax validated.'
 
