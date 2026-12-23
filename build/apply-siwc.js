@@ -145,7 +145,7 @@ async function run(){
  assert.notEqual(cipher.toString('utf8'),value);assert.equal(safeStorage.decryptString(cipher),value);
  const old=global.fetch;global.fetch=async()=>{throw Error('network must remain unused in disconnected smoke test');};
  try{
-  const {createChatGPT}=await import('@siwc/local');
+  const {createChatGPT}=await import(require('node:url').pathToFileURL(path.join(app.getAppPath(),'vendor','siwc-local','dist','index.js')).href);
   const client=createChatGPT({appName:'AMAAK',appId:'amaak-studio',redirectPort:0,storageDir:path.join(root,'chatgpt'),
    credentialEncryption:{id:'electron-safe-storage-v1',isAvailable:()=>safeStorage.isEncryptionAvailable(),encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(Buffer.from(b))},
    openBrowser:async()=>{throw Error('browser must not open in offline smoke test');}});
