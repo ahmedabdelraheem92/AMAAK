@@ -105,7 +105,7 @@ def run(req):
         adjusted,triggered=interactions.apply_interactions(db,profile)
         masking=interactions.masking_advice(db,adjusted)
         target=req.get("target") or None
-        fromama ak.analysis import _all_candidate_contrib
+        from amaak.analysis import _all_candidate_contrib
         enhancement=interactions.enhancement_advice(db,adjusted,target,_all_candidate_contrib(db),set(req.get("present_ingredients") or []))
         for item in enhancement: item["names"]=[db.ingredients[i]["name"] for i in item["suggest"]]
         return {"base_profile":profile,"adjusted_profile":adjusted,"triggered_rules":triggered,"masking_advice":masking,"enhancement_advice":enhancement,"note":"Rule-based screening only. Built-in factors are illustrative, not validated sensory prediction models."}
