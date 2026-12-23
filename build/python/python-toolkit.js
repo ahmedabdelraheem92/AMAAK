@@ -24,6 +24,12 @@
       if(!s.available)return;
       const c=await run({operation:'catalog'},'#pyCatalogResult');
       $('#pyProduct').innerHTML=c.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.label)+' ('+esc(p.id)+')</option>').join('');
+      const a=await run({operation:'atlas_catalog'},'#pyAtlasResult');
+      $('#pyAtlasGroup').innerHTML='<option value="">All ingredient groups</option>'+a.groups.map(g=>'<option value="'+esc(g)+'">'+esc(g)+'</option>').join('');
+      const w=await run({operation:'web_engine_catalog'},'#pyWebResult');
+      $('#pyWebTarget').innerHTML='<option value="">No preset target</option>'+w.targets.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.label)+'</option>').join('');
+      $('#pyWebProcess').innerHTML='<option value="">No process preset</option>'+w.processes.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.label)+'</option>').join('');
+
     }catch(e){$('#pyEngineStatus').textContent='Engine error';}
   }
   $('#pyGenerate').addEventListener('click',async()=>{
@@ -67,6 +73,32 @@
   $('#pyKineticsRun').addEventListener('click',async()=>{try{const r=await run({operation:'kinetics',mode:$('#pyKineticsMode').value,parameters:parse('#pyKineticsParams')},'#pyKineticsResult');show('#pyKineticsResult',r);}catch(e){}});
   $('#pyCatalog').addEventListener('click',async()=>{try{const r=await run({operation:'catalog'},'#pyCatalogResult');show('#pyCatalogResult',{axes:r.axes,products:r.products,ingredients:r.ingredients,compounds:r.compounds,processes:r.processes,data_note:r.data_note});}catch(e){}});
   $('#pyDataCheck').addEventListener('click',async()=>{try{const r=await run({operation:'data_check'},'#pyCatalogResult');show('#pyCatalogResult',r);}catch(e){}});
+
+  $('#pyAtlasSearch').addEventListener('click',async()=>{
+    try{
+      const r=await run({operation:'atlas_search',query:$('#pyAtlasQuery').value,group:$('#pyAtlasGroup').value},'#pyAtlasResult');
+      const box=$('#pyAtlasResult');box.innerHTML='<p>'+r.count+' matching ingredient(s), first 100 shown.</p>';
+      r.items.forEach(x=>{const row=document.createElement('div');row.className='py-atlas-row';const title=document.createElement('b');title.textContent=x.name+' ('+x.id+')'+(x.ar?' / '+x.ar:'');row.appendChild(title);const detail=document.createElement('p');detail.className='small';detail.textContent=(x.group||'')+' · '+(x.flavor||'No flavour description')+' · '+(x.uses||'');row.appendChild(detail);box.appendChild(row);});
+    }catch(e){}
+  });
+  $('#pyAtlasProfileRun').addEventListener('click',async()=>{
+    try{const r=await run({operation:'atlas_profile',lines:parse('#pyAtlasLines'),application:{type:$('#pyAtlasAppType').value,pick:Number($('#pyAtlasPick').value||7),spick:32.5,ratio:35,rate:3,gpl:124}},'#pyAtlasProfileResult');show('#pyAtlasProfileResult',r);}
+    catch(e){}
+  });
+  $('#pyAtlasRecipeFind').addEventListener('click',async()=>{
+    try{const r=await run({operation:'atlas_recipe',query:$('#pyAtlasRecipeQuery').value},'#pyAtlasRecipeResult');const box=$('#pyAtlasRecipeResult');box.innerHTML='';
+      r.recipes.forEach(recipe=>{const row=document.createElement('div');row.className='py-atlas-row';const title=document.createElement('b');title.textContent=recipe.name+' ('+recipe.id+')';row.appendChild(title);const detail=document.createElement('p');detail.className='small';detail.textContent=(recipe.cat||'')+' · '+(recipe.region||'')+' · '+(recipe.items||[]).length+' lines';row.appendChild(detail);const btn=document.createElement('button');btn.className='btn sm';btn.textContent='Load recipe into Formula Bench';btn.addEventListener('click',()=>{if(!A.canWrite('Loading Atlas recipe'))return;const lines=(recipe.items||[]).map(x=>({id:A.I[x[0]]?x[0]:x[0],q:Number(x[1])}));A.setBench({name:recipe.name,unit:'pct',src:'AMAAK 1.3 Atlas recipe library',lines:lines,app:recipe.app||{type:'topical',pick:7,pre:0},notes:[recipe.use||'',recipe.note||''].filter(Boolean).join('\n'),tags:['atlas-recipe','reference']},true,'Atlas recipe loaded to Formula Bench');});row.appendChild(btn);box.appendChild(row);});
+    }catch(e){}
+  });
+  $('#pyWebGenerate').addEventListener('click',async()=>{
+    try{const target= $('#pyWebTarget').value||null,process=$('#pyWebProcess').value||null;const r=await run({operation:'web_recipe_generate',target_id:target,target_axes:parse('#pyWebTargetAxes',true),target_intensity:$('#pyWebIntensity').value?Number($('#pyWebIntensity').value):null,dose_g_per_kg:Number($('#pyWebDose').value||30),process_id:process,max_items:Number($('#pyWebMaxItems').value||6)},'#pyWebResult');const box=$('#pyWebResult');box.innerHTML='<p>Generated '+r.items.length+' ingredient lines. Fit score '+r.score+'. Confidence: literature '+r.confidence.lit+', estimates '+r.confidence.est+', no data '+r.confidence.no_data+'.</p>';const pre=document.createElement('pre');pre.className='py-json';pre.textContent=pretty({items:r.items,achieved_axes:r.achieved_axes,residual:r.residual,score:r.score,analysis:r.analysis});box.appendChild(pre);const btn=document.createElement('button');btn.className='btn pri';btn.textContent='Send legacy-engine candidate to Formula Bench';btn.addEventListener('click',()=>{if(!A.canWrite('Importing a Python flavour candidate'))return;const lines=r.items.map(x=>({id:A.I[x[0]]?x[0]:x[0],q:Number(x[1])}));A.setBench({name:'Legacy flavour engine candidate',unit:'pct',src:'AMAAK companion Python flavour optimizer',lines:lines,app:{type:'topical',pick:7,pre:0},notes:'Deterministic coordinate-descent candidate. Target '+(target||'custom')+'. Dose '+r.dose_g_per_kg+' g/kg. Confidence counts: '+JSON.stringify(r.confidence)+'. Validate ingredient identities and experimental sensory profile.',tags:['python-rd','legacy-optimizer','candidate']},true,'Python flavour candidate sent to Formula Bench');});box.appendChild(btn);}
+    catch(e){}
+  });
+  $('#pyWebReportRun').addEventListener('click',async()=>{
+    try{const r=await run({operation:'web_flavour_report',items:parse('#pyWebItems'),dose_g_per_kg:Number($('#pyWebReportDose').value||30),process_id:$('#pyWebReportProcess').value||null},'#pyWebReportResult');show('#pyWebReportResult',r);}
+    catch(e){}
+  });
+  $('#pyAtlasCatalog').addEventListener('click',async()=>{try{const r=await run({operation:'atlas_catalog'},'#pyAtlasResult');show('#pyAtlasResult',{axes:r.axes,ingredient_count:r.ingredient_count,recipe_count:r.recipe_count,groups:r.groups});}catch(e){}});
   $('#pyKineticsMode').addEventListener('change',()=>{
     const samples={
       process_retention:{compound_id:'vanillin',matrix:'dry_powder',encapsulated:false,steps:[{temp_c:80,minutes:10}]},
