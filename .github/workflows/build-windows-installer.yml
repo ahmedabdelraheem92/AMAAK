@@ -110,6 +110,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Companion volatile flavour report failed.' }
           $report = $reportRaw | ConvertFrom-Json
           if (!$report.ok -or !$report.result.volatiles -or !$report.result.confidence) { throw 'Companion volatile flavour report output is incomplete.' }
+          $gcmsModuleRaw = '{"operation":"gcms","csv":"compound,concentration_mg_kg,threshold_ug_kg,gcgo_intensity\nvanillin,0.8,100,6"}' | python -m amaak.desktop_bridge
+          if ($LASTEXITCODE -ne 0) { Write-Host ($gcmsModuleRaw -join [Environment]::NewLine); throw 'Python module GC-MS operation failed.' }
+          $gcmsModule = $gcmsModuleRaw | ConvertFrom-Json
+          if (!$gcmsModule.ok -or !$gcmsModule.result.rows) { throw 'Python module GC-MS output is incomplete.' }
 
       - name: Test companion Atlas and aroma-engine Python modules
         working-directory: source/amaak_flv/apps/amaak-web
@@ -139,7 +143,7 @@ jobs:
           $formula = $formulaRaw | ConvertFrom-Json
           if (!$formula.ok -or !$formula.result.best_recipe.lines -or !$formula.result.analysis) { throw 'Packaged Python formula output is incomplete.' }
           $gcmsRaw = "compound,concentration_mg_kg,threshold_ug_kg,gcgo_intensity`nvanillin,0.8,100,6" | & $exe
-          if ($LASTEXITCODE -ne 0) { throw 'Packaged Python GC-MS operation failed.' }
+          if ($LASTEXITCODE -ne 0) { Write-Host ($gcmsRaw -join [Environment]::NewLine); throw 'Packaged Python GC-MS operation failed.' }
           $gcms = $gcmsRaw | ConvertFrom-Json
           if (!$gcms.ok -or !$gcms.result.rows) { throw 'Packaged Python GC-MS output is incomplete.' }
           Write-Host "Packaged Python R&D engine passed catalog, formula generation and GC-MS smoke tests. Size=$([math]::Round((Get-Item $exe).Length / 1MB,1)) MB"
