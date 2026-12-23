@@ -235,6 +235,13 @@ jobs:
         shell: pwsh
         run: npm run test:remote-ai:live
 
+      - name: Download Ollama models and bundled Tesseract OCR runtime
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        env:
+          AMAAK_GENERATION_MODEL: qwen2.5:3b
+          AMAAK_EMBEDDING_MODEL: nomic-embed-text
+        run: npm run prepare:runtime
+
       - name: Add Python R&D engine to offline runtime manifest
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
@@ -244,13 +251,6 @@ jobs:
           if (!(Test-Path 'runtime/flavour/amaak-flavour.exe')) { throw 'Python R&D engine missing from runtime.' }
           $manifest | Add-Member -NotePropertyName pythonEngine -NotePropertyValue @{ name='AMAAK Python R&D Toolkit'; executable='flavour/amaak-flavour.exe'; operations=@('catalog','validate_recipe','analyse','formulate','gcms','interactions','kinetics','report_markdown') } -Force
           $manifest | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $manifestPath -Encoding utf8
-
-      - name: Download Ollama models and bundled Tesseract OCR runtime
-        working-directory: source/amaak_flv/apps/amaak-desktop
-        env:
-          AMAAK_GENERATION_MODEL: qwen2.5:3b
-          AMAAK_EMBEDDING_MODEL: nomic-embed-text
-        run: npm run prepare:runtime
 
       - name: Verify bundled offline runtimes
         working-directory: source/amaak_flv/apps/amaak-desktop
