@@ -354,3 +354,8 @@ patchOnce('main.js',
   "TARGET BATCH: ${batchKg} kg.\\n\\nTDS EXTRACTION",
   "TARGET BATCH: ${batchKg} kg.\\n\\nUSER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):\\n${JSON.stringify(gcms)}\\n\\nFLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):\\n${JSON.stringify(flavourData)}\\n\\nTDS EXTRACTION");
 console.log('Added GC-MS/GC-O CSV analysis, Ingredient Intelligence aroma data, and GC-MS evidence routing to Cloud and Local Formula Engines.');
+
+
+patchOnce('renderer/js/flavour-bridge.js',
+  "if (!frame || event.source !== frame.contentWindow || event.data?.type !== 'AMAAK_FLAVOUR_BLEND') return;",
+  "if (!frame || event.source !== frame.contentWindow) return;");
