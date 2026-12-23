@@ -411,7 +411,7 @@ jobs:
           const asar = require('@electron/asar');
           (async () => {
             const files = await asar.listPackage('dist/win-unpacked/resources/app.asar');
-            const required = ['vendor/siwc-local/dist/index.js', 'remote-ai.js'];
+            const required = ['node_modules/@siwc/local/dist/index.js', 'remote-ai.js'];
             for (const item of required) if (!files.some(x => x.replace(/\\\\/g,'/').endsWith(item))) throw new Error('Required ChatGPT runtime file missing from app.asar: '+item);
             console.log('Packaged ChatGPT SDK verified inside app.asar.');
           })().catch(e => { console.error(e); process.exit(1); });
