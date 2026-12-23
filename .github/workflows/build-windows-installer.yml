@@ -80,7 +80,7 @@ jobs:
           foreach ($marker in @('id="chatgptSignIn"','id="chatgptDisconnect"','id="chatgptModelSelect"','value="chatgpt"')) {
             if (!$index.Contains($marker)) { throw "ChatGPT account UI marker missing: $marker" }
           }
-          if (!$remote.Contains("vendor','siwc-local','dist','index.js") -or !$remote.Contains("client.streamResponse") -or !$preload.Contains('chatGPTSignIn')) { throw 'Bundled ChatGPT SDK/provider IPC bridge is incomplete.' }
+          if (!$remote.Contains("import('@siwc/local')") -or !$remote.Contains('client.streamResponse') -or !$preload.Contains('chatGPTSignIn')) { throw 'Canonical @siwc/local SDK import, ChatGPT response bridge, or secure preload IPC is missing.' }
           if (!(Test-Path (Join-Path $app 'vendor/siwc-local/src/index.ts'))) { throw 'Pinned official SIWC SDK source is missing.' }
           Write-Host 'Sign in with ChatGPT UI, SDK integration, secure IPC and renderer syntax validated.'
 
@@ -322,7 +322,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Pinned OpenAI SIWC SDK TypeScript build failed.' }
           npm run test:siwc
           if ($LASTEXITCODE -ne 0) { throw 'AMAAK disconnected SIWC IPC test failed.' }
-          if (!(Test-Path 'node_modules/@siwc/local/dist/index.js')) { throw 'Compiled @siwc/local runtime package is missing.' }\n          node --input-type=module -e "import('@siwc/local').then(m => { if(typeof m.createChatGPT !== 'function') throw new Error('createChatGPT export missing'); console.log('Canonical @siwc/local package import passed.'); }).catch(e => { console.error(e); process.exit(1); })"\n          if ($LASTEXITCODE -ne 0) { throw 'Canonical @siwc/local package import failed.' }
+          if (!(Test-Path 'node_modules/@siwc/local/dist/index.js')) { throw 'Compiled @siwc/local runtime package is missing.' }
+          node --input-type=module -e "import('@siwc/local').then(m => { if(typeof m.createChatGPT !== 'function') throw new Error('createChatGPT export missing'); console.log('Canonical @siwc/local package import passed.'); }).catch(e => { console.error(e); process.exit(1); })"
+          if ($LASTEXITCODE -ne 0) { throw 'Canonical @siwc/local package import failed.' }
           $devkit = Join-Path $env:RUNNER_TEMP 'sign-in-with-chatgpt-devkit'
           $local = Join-Path $devkit 'packages/local'
           $installed = Join-Path (Get-Location).Path 'node_modules/@siwc/local'
@@ -422,7 +424,10 @@ jobs:
             const files = await asar.listPackage('dist/win-unpacked/resources/app.asar');
             const required = ['node_modules/@siwc/local/dist/index.js', 'node_modules/@siwc/local/package.json', 'remote-ai.js'];
             for (const item of required) if (!files.some(x => x.replace(/\\\\/g,'/').endsWith(item))) throw new Error('Required ChatGPT runtime file missing from app.asar: '+item);
-            const packageJson = await asar.extractFile('dist/win-unpacked/resources/app.asar', 'node_modules/@siwc/local/package.json');\n  const metadata = JSON.parse(packageJson.toString('utf8'));\n  if (metadata.main !== './dist/index.js') throw new Error('Packaged @siwc/local main entry is invalid.');\n  console.log('Packaged ChatGPT SDK and package metadata verified inside app.asar.');
+            const packageJson = await asar.extractFile('dist/win-unpacked/resources/app.asar', 'node_modules/@siwc/local/package.json');
+  const metadata = JSON.parse(packageJson.toString('utf8'));
+  if (metadata.main !== './dist/index.js') throw new Error('Packaged @siwc/local main entry is invalid.');
+  console.log('Packaged ChatGPT SDK and package metadata verified inside app.asar.');
           })().catch(e => { console.error(e); process.exit(1); });
           '@ | node
           if ($LASTEXITCODE -ne 0) { throw 'ChatGPT SDK packaging verification failed.' }
