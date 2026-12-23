@@ -142,7 +142,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Python formulation operation failed.' }
           $formula = $formulaRaw | ConvertFrom-Json
           if (!$formula.ok -or !$formula.result.best_recipe.lines -or !$formula.result.analysis) { throw 'Packaged Python formula output is incomplete.' }
-          $gcmsRaw = "compound,concentration_mg_kg,threshold_ug_kg,gcgo_intensity`nvanillin,0.8,100,6" | & $exe
+          $gcmsRaw = '{"operation":"gcms","csv":"compound,concentration_mg_kg,threshold_ug_kg,gcgo_intensity\nvanillin,0.8,100,6"}' | & $exe
           if ($LASTEXITCODE -ne 0) { Write-Host ($gcmsRaw -join [Environment]::NewLine); throw 'Packaged Python GC-MS operation failed.' }
           $gcms = $gcmsRaw | ConvertFrom-Json
           if (!$gcms.ok -or !$gcms.result.rows) { throw 'Packaged Python GC-MS output is incomplete.' }
