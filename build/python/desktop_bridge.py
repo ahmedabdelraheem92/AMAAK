@@ -132,9 +132,9 @@ def main():
         raw=sys.stdin.read()
         if len(raw.encode("utf-8"))>8*1024*1024: raise ValueError("Request exceeds the 8 MB limit.")
         result=run(json.loads(raw or "{}"))
-        print(json.dumps({"ok":True,"result":result},ensure_ascii=False,allow_nan=False))
+        print(json.dumps({"ok":True,"result":result},ensure_ascii=True,allow_nan=False))
     except Exception as exc:
-        print(json.dumps({"ok":False,"error":str(exc)},ensure_ascii=False))
+        print(json.dumps({"ok":False,"error":str(exc)},ensure_ascii=True))
         sys.exit(1)
 
 if __name__=="__main__": main()
