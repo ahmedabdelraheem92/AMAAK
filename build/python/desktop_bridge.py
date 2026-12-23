@@ -4,6 +4,9 @@ import json, math, sys, tempfile
 from pathlib import Path
 from amaak import analysis, core, formulate, gcms, interactions, kinetics, report
 from amaak.data_loader import load_default
+from amaak_webkit.atlas import Atlas as LegacyAtlas
+from amaak_webkit.engine import Library as LegacyLibrary, formula_report as legacy_formula_report, profile as legacy_profile, confidence_summary as legacy_confidence
+from amaak_webkit.recipe import generate as legacy_generate
 
 def csv_import(db, text, filename="gcms-import.csv"):
     if not isinstance(text,str) or not text.strip(): raise ValueError("GC-MS CSV content is empty.")
@@ -23,11 +26,59 @@ def catalog(db):
       "data_note":"Built-in aroma amounts, thresholds, kinetic constants and interaction factors are illustrative seed data, not validated supplier assays or fitted product models."
     }
 
+
+def run_legacy(op, req):
+    atlas=LegacyAtlas()
+    if op=="atlas_catalog":
+        groups=sorted({v.get("group","") for v in atlas.ingredients.values() if v.get("group")})
+        return {"axes":atlas.axes,"ingredient_count":len(atlas.ingredients),"recipe_count":len(atlas.recipes),"groups":groups,"ingredients":[{"id":k,"name":v.get("name"),"ar":v.get("ar"),"group":v.get("group"),"kind":v.get("kind"),"potency":v.get("potency"),"has_flavour_data":atlas.has_flavour_data(k)} for k,v in atlas.ingredients.items()],"recipes":[{"id":r.get("id"),"name":r.get("name"),"ar":r.get("ar"),"cat":r.get("cat"),"region":r.get("region")} for r in atlas.recipes]}
+    if op=="atlas_search":
+        q=str(req.get("query","")).strip().lower(); group=str(req.get("group",""))
+        rows=[]
+        for k,v in atlas.ingredients.items():
+            hay=" ".join(str(v.get(x,"")) for x in ("name","ar","aka","group","origin")).lower()
+            if (not q or q in hay) and (not group or v.get("group")==group):
+                rows.append({"id":k,"name":v.get("name"),"ar":v.get("ar"),"group":v.get("group"),"kind":v.get("kind"),"flavor":v.get("flavor"),"uses":v.get("uses"),"cautions":v.get("cautions",[]),"has_flavour_data":atlas.has_flavour_data(k)})
+        return {"count":len(rows),"items":rows[:100]}
+    if op=="atlas_recipe":
+        rid=str(req.get("recipe_id","")); q=str(req.get("query","")).lower()
+        rows=[r for r in atlas.recipes if (rid and r.get("id")==rid) or (q and q in (r.get("name","")+" "+r.get("cat","")+" "+r.get("region","")).lower())]
+        return {"recipes":rows[:50]}
+    if op=="atlas_profile":
+        lines=[]
+        for x in req.get("lines",[]):
+            if isinstance(x,dict): lines.append((str(x.get("ingredient") or x.get("id")),float(x.get("pct",x.get("quantity",0)))))
+            else: lines.append((str(x[0]),float(x[1])))
+        app=req.get("application") or {"type":"topical","pick":7}
+        merged=atlas.merged(lines); profile=atlas.profile(lines); checks=atlas.checks(lines,app)
+        return {"input_total":sum(q for _,q in lines),"normalized_shares":merged,"profile":profile,"checks":checks,"application":atlas.application_numbers(merged,app),"order_of_addition":[{"ingredient":i,"stage":atlas.STAGES[atlas.stage(i)]} for i,_ in sorted(lines,key=lambda z:atlas.stage(z[0]))],"unknown_ingredients":[i for i,_ in lines if i not in atlas.ingredients]}
+    if op=="atlas_pairings":
+        iid=str(req.get("ingredient_id",""))
+        return {"ingredient":iid,"pairings":atlas.pairings(iid,int(req.get("limit",12)))}
+    lib=LegacyLibrary()
+    if op=="web_engine_catalog":
+        from amaak_webkit import engine as legacy_engine
+        return {"axes":legacy_engine.AXES,"targets":[{"id":k,"label":v.get("label",k),"axes":v.get("axes",{}),"dose_g_per_kg":v.get("dose_g_per_kg")} for k,v in lib.targets.items()],"processes":[{"id":k,"label":v.get("label",k),"steps":v.get("steps",[])} for k,v in lib.processes.items()],"ingredient_count":len(lib.ingredients),"compound_count":len(lib.compounds),"ingredients":[{"id":k,"name":v.get("name"),"family":v.get("family"),"dose":v.get("dose")} for k,v in lib.ingredients.items()]}
+    if op=="web_flavour_report":
+        items=[(str(x.get("ingredient") or x.get("id")),float(x.get("pct",0))) for x in req.get("items",[])]
+        dose=float(req.get("dose_g_per_kg",30)); process=req.get("process_id") or None
+        result=legacy_formula_report(lib,items,dose,process); result["confidence"]=legacy_confidence(result)
+        return result
+    if op=="web_recipe_generate":
+        result=legacy_generate(lib,target_id=req.get("target_id") or None,target_axes=req.get("target_axes") or None,target_intensity=req.get("target_intensity"),allowed_families=req.get("allowed_families") or None,locked=req.get("locked") or None,dose_g_per_kg=float(req.get("dose_g_per_kg",30)),process_id=req.get("process_id") or None,seed=req.get("seed") or None,max_items=req.get("max_items"))
+        if result is None: raise ValueError("No eligible ingredients were found for the selected constraints.")
+        result["analysis"]=legacy_formula_report(lib,result.get("items",[]),float(req.get("dose_g_per_kg",30)),req.get("process_id") or None)
+        result["confidence"]=legacy_confidence(result["analysis"])
+        return result
+    raise ValueError("Unknown companion toolkit operation.")
+
 def run(req):
     if not isinstance(req,dict): raise ValueError("Request must be a JSON object.")
     op=str(req.get("operation","")).strip().lower()
     db=load_default()
     if op=="catalog": return catalog(db)
+    if op.startswith("atlas_") or op.startswith("web_"):
+        return run_legacy(op,req)
     if op=="data_check":
         return {"valid":True,"axes":len(db.axes),"ingredients":len(db.ingredients),"compounds":len(db.compounds),"processes":len(db.processes),"products":len(db.products),"interaction_rules":len(db.interactions),"masking_rules":len(db.masking),"sources":db.sources}
     if op=="validate_recipe":
