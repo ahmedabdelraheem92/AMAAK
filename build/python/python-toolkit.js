@@ -13,7 +13,7 @@
   function addReportButton(box,markdown,filename){
     if(!markdown)return;
     const b=document.createElement('button');b.className='btn sm';b.textContent='Save Markdown report';
-    b.addEventListener('click',async()=>{const r=await A.desk.saveFile({content:markdown,defaultName:filename});if(r)A.toast('Report saved.');});
+    b.addEventListener('click',async()=>{const r=await A.desk.saveFile({content:markdown,defaultName:filename,kind:'md'});if(r)A.toast('Report saved.');});
     box.appendChild(b);
   }
   async function init(){
