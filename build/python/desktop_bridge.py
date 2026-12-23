@@ -69,6 +69,7 @@ def run_legacy(op, req):
         if result is None: raise ValueError("No eligible ingredients were found for the selected constraints.")
         result["analysis"]=legacy_formula_report(lib,result.get("items",[]),float(req.get("dose_g_per_kg",30)),req.get("process_id") or None)
         result["confidence"]=legacy_confidence(result["analysis"])
+        result["items_named"]=[{"id":iid,"name":lib.ingredients.get(iid,{}).get("name",iid),"pct":pct} for iid,pct in result.get("items",[])]
         return result
     raise ValueError("Unknown companion toolkit operation.")
 
