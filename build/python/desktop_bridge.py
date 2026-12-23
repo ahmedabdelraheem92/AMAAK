@@ -12,7 +12,7 @@ def csv_import(db, text, filename="gcms-import.csv"):
     if not isinstance(text,str) or not text.strip(): raise ValueError("GC-MS CSV content is empty.")
     with tempfile.TemporaryDirectory(prefix="amaak-gcms-") as td:
         p=Path(td)/Path(filename).name
-        p.write_text(text.lstrip("\\ufeff"),encoding="utf-8")
+        p.write_text(text.lstrip("\ufeff"),encoding="utf-8")
         return gcms.import_gcms(db,p)
 
 def catalog(db):
