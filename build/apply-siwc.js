@@ -44,7 +44,7 @@ r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {"
   let siwcPromise=null;
   async function getSIWC(){
     if(!siwcPromise){
-      const sdkEntry=app.isPackaged?path.join(process.resourcesPath,'siwc-local','dist','index.js'):path.join(__dirname,'node_modules','@siwc','local','dist','index.js');
+      const sdkEntry=app.isPackaged?path.join(__dirname,'vendor','siwc-local','dist','index.js'):path.join(__dirname,'node_modules','@siwc','local','dist','index.js');
       const sdkImport=app.isPackaged?require('node:url').pathToFileURL(sdkEntry).href:'@siwc/local';
       siwcPromise=import(sdkImport).then(({createChatGPT})=>{
       const available=()=>{
