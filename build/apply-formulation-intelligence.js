@@ -367,3 +367,54 @@ console.log('Added GC-MS/GC-O CSV analysis, Ingredient Intelligence aroma data, 
 patchOnce('renderer/js/flavour-bridge.js',
   "if (!frame || event.source !== frame.contentWindow || event.data?.type !== 'AMAAK_FLAVOUR_BLEND') return;",
   "if (!frame || event.source !== frame.contentWindow) return;");
+
+
+const cloudPromptEscaped = "PRODUCT BRIEF:\\n${brief}\\nTARGET BATCH:";
+const cloudPromptPhysical = ['PRODUCT BRIEF:', '${brief}', 'TARGET BATCH:'].join('\n');
+const cloudPromptMarker = read('remote-ai.js').includes(cloudPromptEscaped) ? cloudPromptEscaped : cloudPromptPhysical;
+const cloudPromptReplacement = cloudPromptMarker === cloudPromptEscaped ? "PRODUCT BRIEF:\\n${brief}\\n\\nUSER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):\\n${JSON.stringify(gcms)}\\nTARGET BATCH:" : ['PRODUCT BRIEF:', '${brief}', '', 'USER-SUPPLIED GC-MS / GC-O ANALYSIS (review required, not independently verified):', '${JSON.stringify(gcms)}', 'TARGET BATCH:'].join('\n');
+patchOnce('remote-ai.js', cloudPromptMarker, cloudPromptReplacement);
+const localPromptEscaped = "const user = `PRODUCT BRIEF:\\n${brief}";
+const localPromptPhysical = ['const user = `PRODUCT BRIEF:', '${brief}'].join('\n');
+const localPromptMarker = read('main.js').includes(localPromptEscaped) ? localPromptEscaped : localPromptPhysical;
+const flavourPrefix = "const flavourDir = path.join(__dirname, 'renderer', 'data', 'flavour-toolkit');\n    const flavourData = {};\n    for (const file of ['compounds.json','ingredients.json','interactions.json','masking.json','processes.json','products.json']) { try { flavourData[file.replace('.json','')] = JSON.parse(fs.readFileSync(path.join(flavourDir,file),'utf8')); } catch (_) {} }\n";
+patchOnce('main.js', localPromptMarker, flavourPrefix + localPromptMarker);
+const localTdsEscaped = "TARGET BATCH: ${batchKg} kg.\\n\\nTDS EXTRACTION";
+const localTdsPhysical = ['TARGET BATCH: ${batchKg} kg.', '', 'TDS EXTRACTION'].join('\n');
+const localTdsMarker = read('main.js').includes(localTdsEscaped) ? localTdsEscaped : localTdsPhysical;
+const localTdsReplacement = localTdsMarker === localTdsEscaped ? "TARGET BATCH: ${batchKg} kg.\\n\\nUSER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):\\n${JSON.stringify(gcms)}\\n\\nFLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):\\n${JSON.stringify(flavourData)}\\n\\nTDS EXTRACTION" : ['TARGET BATCH: ${batchKg} kg.', '', 'USER-SUPPLIED GC-MS / GC-O DATA (review required, not independently verified):', '${JSON.stringify(gcms)}', '', 'FLAVOUR TOOLKIT SEED DATA (illustrative, not supplier assays):', '${JSON.stringify(flavourData)}', '', 'TDS EXTRACTION'].join('\n');
+patchOnce('main.js', localTdsMarker, localTdsReplacement);
+patchOnce('remote-ai.js',
+  "kind: 'tds_extraction', field: clamp(f.key, 80), value: Number(f.value), unit: clamp(f.unit, 40)",
+  "kind: 'tds_extraction', evidenceStatus: f.status, field: clamp(f.key, 80), value: Number(f.value), unit: clamp(f.unit, 40)");
+patchOnce('remote-ai.js',
+  "return { ok: true, formula, validation, gcmsAnalysisIncluded: !!gcms, flavourToolkitIncluded:",
+  "return { ok: true, formula, validation, gcmsAnalysis: gcms, gcmsAnalysisIncluded: !!gcms, flavourToolkitIncluded:");
+patchOnce('main.js',
+  '"design_rationale":string,"ingredients":[',
+  '"design_rationale":string,"application_guidance":string,"design_assumptions":[string],"ingredients":[');
+patchOnce('main.js',
+  'const validation = KnowledgeEngine.validateGeneratedFormula(formula, batchKg);',
+  "const validation = KnowledgeEngine.validateGeneratedFormula(formula, batchKg);\n    if (typeof formula.application_guidance !== 'string' || !formula.application_guidance.trim()) validation.errors.push('Missing application_guidance.');\n    if (!Array.isArray(formula.design_assumptions)) validation.errors.push('Missing design_assumptions array.');");
+patchOnce('main.js',
+  "return { ok: true, formula, validation, sources: refs, tdsAnalysis:",
+  "return { ok: true, formula, validation, gcmsAnalysis: gcms, provider: 'Ollama', engine: 'local', sources: refs, tdsAnalysis:");
+patchOnce('remote-ai.js',
+  "const timeout = AbortSignal.timeout(150000);",
+  "const timeout = AbortSignal.timeout(60000);");
+patchOnce('renderer/js/cloud-formula.js',
+  "target.dataset.cloudFormula = JSON.stringify({ formula: result.formula, validation: result.validation, sources: result.sources, tdsAnalysis: result.tdsAnalysis, provider: result.provider, model: result.model, batchKg: result.batchKg });",
+  "target.dataset.cloudFormula = JSON.stringify({ formula: result.formula, validation: result.validation, sources: result.sources, tdsAnalysis: result.tdsAnalysis, gcmsAnalysis: result.gcmsAnalysis, provider: result.provider, model: result.model, engine: result.engine || 'cloud', batchKg: result.batchKg });");
+patchOnce('renderer/js/cloud-formula.js',
+  "'CLOUD AI EVIDENCE:'",
+  "'AI EVIDENCE:'");
+patchOnce('renderer/js/cloud-formula.js',
+  "src: `Cloud AI proposal (${pack.provider})`",
+  "src: `${pack.engine === 'local' ? 'Local Ollama' : 'Cloud AI'} proposal (${pack.provider})`");
+patchOnce('renderer/js/cloud-formula.js',
+  "tags: ['cloud-ai', 'proposal', 'requires-validation']",
+  "tags: ['ai', pack.engine || 'cloud', 'proposal', 'requires-validation']");
+patchOnce('renderer/js/cloud-formula.js',
+  "`Generated by ${pack.provider} / ${pack.model}. AI proposal only, not approved for production.`",
+  "`Generated by ${pack.provider} / ${pack.model} (${pack.engine || 'cloud'}). AI proposal only, not approved for production.`");
+console.log('Aligned local and cloud formula schemas, included GC-MS in both routes, and enabled local proposal handoff.');
