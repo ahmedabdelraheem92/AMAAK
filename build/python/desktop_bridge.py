@@ -2,8 +2,8 @@
 from __future__ import annotations
 import json, math, sys, tempfile
 from pathlib import Path
-fromama ak import analysis, core, formulate, gcms, interactions, kinetics, report
-fromama ak.data_loader import load_default
+from amaak import analysis, core, formulate, gcms, interactions, kinetics, report
+from amaak.data_loader import load_default
 
 def csv_import(db, text, filename="gcms-import.csv"):
     if not isinstance(text,str) or not text.strip(): raise ValueError("GC-MS CSV content is empty.")
