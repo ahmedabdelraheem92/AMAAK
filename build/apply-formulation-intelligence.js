@@ -426,3 +426,8 @@ patchOnce('renderer/js/knowledge.js',
 patchOnce('renderer/js/knowledge.js',
   "out.innerHTML = '<p class=\"small\">Retrieving PDF evidence and asking the local model to propose a formula.</p>",
   "out.innerHTML = '<p class=\"small\">Retrieving PDF and Flavour Toolkit evidence. Automatic mode tries Cloud AI first and falls back to local Ollama.</p>");
+
+
+patchOnce('renderer/js/knowledge.js',
+  "const targets = (result.tdsAnalysis?.fields || []).filter(x => ['sodium','moisture','ash','pH','brine_pH'].includes(String(x.key).toLowerCase()))",
+  "const targets = (result.tdsAnalysis?.fields || []).filter(x => ['confirmed_by_reviewer','confirmed_in_document'].includes(x.status) && ['sodium','moisture','ash','pH','brine_pH'].includes(String(x.key).toLowerCase()))");
