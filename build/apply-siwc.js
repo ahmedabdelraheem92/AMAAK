@@ -9,6 +9,9 @@ const pkg=JSON.parse(read('package.json'));
 pkg.dependencies={...(pkg.dependencies||{}),'@siwc/local':'file:vendor/siwc-local'};
 pkg.devDependencies={...(pkg.devDependencies||{}),'@types/node':'^22.15.30','@types/proper-lockfile':'^4.1.4','typescript':'^5.8.3'};
 pkg.scripts={...(pkg.scripts||{}),'build:siwc':'node scripts/build-siwc.js','test:siwc':'node --test tests/siwc-bridge.test.js'};
+pkg.build=pkg.build||{};
+pkg.build.files=Array.isArray(pkg.build.files)?pkg.build.files:[];
+if(!pkg.build.files.includes('vendor/siwc-local/dist/**/*'))pkg.build.files.push('vendor/siwc-local/dist/**/*');
 write('package.json',JSON.stringify(pkg,null,2)+'\n');
 
 write('vendor/siwc-local/tsconfig.json',JSON.stringify({compilerOptions:{target:'ES2022',lib:['ES2022','DOM'],module:'NodeNext',moduleResolution:'NodeNext',rootDir:'src',outDir:'dist',strict:true,skipLibCheck:true,declaration:true,declarationMap:true,sourceMap:true,types:['node'],esModuleInterop:true},include:['src/**/*.ts']},null,2)+'\n');
@@ -32,7 +35,7 @@ let r=read('remote-ai.js');
 r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {",`function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {
   let siwcPromise=null;
   async function getSIWC(){
-    if(!siwcPromise)siwcPromise=import('@siwc/local').then(({createChatGPT})=>{
+    if(!siwcPromise)siwcPromise=import(require('node:url').pathToFileURL(path.join(__dirname,'vendor','siwc-local','dist','index.js')).href).then(({createChatGPT})=>{
       const available=()=>{
         if(!safeStorage.isEncryptionAvailable())return false;
         if(process.platform==='linux')return ['gnome_libsecret','kwallet','kwallet5','kwallet6'].includes(safeStorage.getSelectedStorageBackend());
