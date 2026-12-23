@@ -25,7 +25,7 @@ if(r.status!==0)process.exit(r.status||1);
 const esbuild=path.join(root,'node_modules','esbuild','bin','esbuild');
 const bundle=path.join(vendor,'bundle','index.js');
 fs.mkdirSync(path.dirname(bundle),{recursive:true});
-const b=spawnSync(process.execPath,[esbuild,path.join(vendor,'dist','index.js'),'--bundle','--platform=node','--format=esm','--target=node22','--outfile='+bundle],{cwd:root,stdio:'inherit'});
+const b=spawnSync(process.execPath,[esbuild,path.join(vendor,'dist','index.js'),'--bundle','--platform=node','--format=esm','--target=node22',"--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",'--outfile='+bundle],{cwd:root,stdio:'inherit'});
 if(b.status!==0)process.exit(b.status||1);
 if(!fs.existsSync(bundle))throw Error('Standalone SIWC ESM bundle was not created.');
 const dest=path.join(root,'node_modules','@siwc','local');
