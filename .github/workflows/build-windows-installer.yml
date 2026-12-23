@@ -425,9 +425,9 @@ jobs:
             const required = ['node_modules/@siwc/local/dist/index.js', 'node_modules/@siwc/local/package.json', 'remote-ai.js'];
             for (const item of required) if (!files.some(x => x.replace(/\\\\/g,'/').endsWith(item))) throw new Error('Required ChatGPT runtime file missing from app.asar: '+item);
             const packageJson = await asar.extractFile('dist/win-unpacked/resources/app.asar', 'node_modules/@siwc/local/package.json');
-  const metadata = JSON.parse(packageJson.toString('utf8'));
-  if (metadata.main !== './dist/index.js') throw new Error('Packaged @siwc/local main entry is invalid.');
-  console.log('Packaged ChatGPT SDK and package metadata verified inside app.asar.');
+            const metadata = JSON.parse(packageJson.toString('utf8'));
+            if (metadata.main !== './dist/index.js') throw new Error('Packaged @siwc/local main entry is invalid.');
+            console.log('Packaged ChatGPT SDK and package metadata verified inside app.asar.');
           })().catch(e => { console.error(e); process.exit(1); });
           '@ | node
           if ($LASTEXITCODE -ne 0) { throw 'ChatGPT SDK packaging verification failed.' }
