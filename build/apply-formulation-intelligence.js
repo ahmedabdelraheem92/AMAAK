@@ -83,7 +83,7 @@ write('package.json', JSON.stringify(pkg, null, 2) + '\n');
 replaceOnce('tests/remote-ai.test.js',
   "product_name: 'Test dry seasoning', product_category: 'Dry blend', design_rationale: 'Test only', tds_alignment:",
   "product_name: 'Test dry seasoning', product_category: 'Dry blend', design_rationale: 'Test only', application_guidance: 'Determine the application rate by bench testing.', design_assumptions: ['Test assumption only.'], tds_alignment:");
-const routingTest = [
+const test = [
 "'use strict';",
 "const assert = require('node:assert/strict');",
 "const fs = require('node:fs');",
@@ -139,7 +139,7 @@ const routing = [
 "})();"
 ].join('\n');
 write('renderer/js/ai-routing.js', routing + '\n');
-const test = [
+const routingTest = [
 "'use strict';",
 "const assert = require('node:assert/strict');",
 "const fs = require('node:fs');",
