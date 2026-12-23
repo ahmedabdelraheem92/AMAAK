@@ -83,7 +83,7 @@ write('package.json', JSON.stringify(pkg, null, 2) + '\n');
 replaceOnce('tests/remote-ai.test.js',
   "product_name: 'Test dry seasoning', product_category: 'Dry blend', design_rationale: 'Test only', tds_alignment:",
   "product_name: 'Test dry seasoning', product_category: 'Dry blend', design_rationale: 'Test only', application_guidance: 'Determine the application rate by bench testing.', design_assumptions: ['Test assumption only.'], tds_alignment:");
-const test = [
+const routingTest = [
 "'use strict';",
 "const assert = require('node:assert/strict');",
 "const fs = require('node:fs');",
@@ -159,6 +159,6 @@ const test = [
 "}",
 "run().catch(e => { console.error(e); process.exitCode = 1; });"
 ].join('\n');
-write('tests/ai-routing.test.js', test + '\n');
-const pkg=JSON.parse(read('package.json')); pkg.scripts['test:ai-routing']='node tests/ai-routing.test.js'; write('package.json', JSON.stringify(pkg,null,2)+'\n');
+write('tests/ai-routing.test.js', routingTest + '\n');
+const routingPkg=JSON.parse(read('package.json')); routingPkg.scripts['test:ai-routing']='node tests/ai-routing.test.js'; write('package.json', JSON.stringify(routingPkg,null,2)+'\n');
 console.log('Added unified Cloud/Ollama routing, TDS v2 compatibility and routing tests.');
