@@ -41,14 +41,15 @@ jobs:
           $p = Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json
           if ($p.version -ne '1.9.6' -or $p.build.extraMetadata.version -ne '1.9.6') { throw 'AMAAK source/build metadata must both be 1.9.6.' }
 
+          foreach ($required in @('tds-ocr.js','renderer/pdf-ocr-renderer.html','tests/tds-pdf-ocr.electron.js','tests/remote-ai-live.test.js')) {
+            if (!(Test-Path (Join-Path $app $required))) { throw "Source archive is missing required TDS/OCR file: $required. Replace the repository ZIP with the updated source archive." }
+          }
+
       - name: Enforce AMAAK-only Arabic product branding
         shell: pwsh
         run: |
           node build/apply-arabic-branding.js source/amaak_flv/apps/amaak-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Arabic AMAAK branding cleanup failed.' }
-          foreach ($required in @('tds-ocr.js','renderer/pdf-ocr-renderer.html','tests/tds-pdf-ocr.electron.js','tests/remote-ai-live.test.js')) {
-            if (!(Test-Path (Join-Path $app $required))) { throw "Source archive is missing required TDS/OCR file: $required. Replace the repository ZIP with the updated source archive." }
-          }
 
       - name: Apply formulation intelligence overlay
         shell: pwsh
