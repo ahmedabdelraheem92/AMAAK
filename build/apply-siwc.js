@@ -65,7 +65,7 @@ r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {"
         decrypt:value=>{if(!available())throw Error('OS credential encryption unavailable.');return safeStorage.decryptString(Buffer.from(value));}
       };
       return createChatGPT({
-        appName:'AMAAK',appId:'amaak-studio',redirectPort:0,
+        appName:'AMAAK',appId:'amaak-studio',redirectPort:0,sendHostId:true,
         storageDir:path.join(app.getPath('userData'),'chatgpt'),credentialEncryption,
         openBrowser:async url=>{const u=new URL(url);if(u.origin!=='https://auth.openai.com')throw Error('Unexpected ChatGPT sign-in destination.');await require('electron').shell.openExternal(u.href);}
       });
@@ -80,7 +80,8 @@ r=once(r,"function register({ ipcMain, app, safeStorage, retrieveKnowledge }) {"
     return {session,profiles,models};
   }
   ipcMain.handle('remote-ai:chatgpt-status',async()=>{try{return {ok:true,...await chatGPTStatus()};}catch(e){return {ok:false,reason:e.message,session:{status:'disconnected',sharing:false},profiles:[],models:[]};}});
-  ipcMain.handle('remote-ai:chatgpt-sign-in',async()=>{try{const client=await getSIWC();const session=await client.signIn({reconsent:true});return {ok:true,session,...await chatGPTStatus()};}catch(e){return {ok:false,reason:e.message};}});
+  ipcMain.handle('remote-ai:chatgpt-sign-in',async()=>{try{const client=await getSIWC();const session=await client.signIn({newProfile:true});return {ok:true,session,...await chatGPTStatus()};}catch(e){return {ok:false,reason:e.message};}});
+  ipcMain.handle('remote-ai:chatgpt-select-profile',async(_event,id)=>{try{if(typeof id!=='string'||!id.trim())throw Error('Choose a valid saved ChatGPT account.');const client=await getSIWC();const session=await client.selectProfile(id);let models=[];if(session.status==='connected'&&session.sharing){try{models=await client.listModels({signal:AbortSignal.timeout(12000)});}catch(_){}}return {ok:true,session,profiles:await client.listProfiles(),models};}catch(e){return {ok:false,reason:e.message};}});
   ipcMain.handle('remote-ai:chatgpt-disconnect',async()=>{try{const client=await getSIWC();await client.disconnect();return {ok:true,...await chatGPTStatus()};}catch(e){return {ok:false,reason:e.message};}});
 `,'register');
 r=once(r,"const provider = ['openai', 'anthropic', 'gemini', 'compatible'].includes(input.provider) ? input.provider : 'openai';","const provider = ['openai', 'anthropic', 'gemini', 'compatible', 'chatgpt'].includes(input.provider) ? input.provider : 'openai';",'provider');
@@ -103,13 +104,13 @@ r=once(r,"  async function providerRequest(prompt, system, json = false) {\n    
 write('remote-ai.js',r);
 
 let pre=read('preload.js');
-pre=once(pre,"remoteAI: { config: () => ipcRenderer.invoke('remote-ai:config'), saveConfig: x => ipcRenderer.invoke('remote-ai:save-config', x), test: () => ipcRenderer.invoke('remote-ai:test'), search: q => ipcRenderer.invoke('remote-ai:search', q), ask: x => ipcRenderer.invoke('remote-ai:ask', x), generateFormula: x => ipcRenderer.invoke('remote-ai:generate-formula', x), troubleshoot: x => ipcRenderer.invoke('remote-ai:troubleshoot', x) },","remoteAI: { config: () => ipcRenderer.invoke('remote-ai:config'), saveConfig: x => ipcRenderer.invoke('remote-ai:save-config', x), test: () => ipcRenderer.invoke('remote-ai:test'), search: q => ipcRenderer.invoke('remote-ai:search', q), ask: x => ipcRenderer.invoke('remote-ai:ask', x), generateFormula: x => ipcRenderer.invoke('remote-ai:generate-formula', x), troubleshoot: x => ipcRenderer.invoke('remote-ai:troubleshoot', x), chatGPTStatus: () => ipcRenderer.invoke('remote-ai:chatgpt-status'), chatGPTSignIn: () => ipcRenderer.invoke('remote-ai:chatgpt-sign-in'), chatGPTDisconnect: () => ipcRenderer.invoke('remote-ai:chatgpt-disconnect') },",'preload');
+pre=once(pre,"remoteAI: { config: () => ipcRenderer.invoke('remote-ai:config'), saveConfig: x => ipcRenderer.invoke('remote-ai:save-config', x), test: () => ipcRenderer.invoke('remote-ai:test'), search: q => ipcRenderer.invoke('remote-ai:search', q), ask: x => ipcRenderer.invoke('remote-ai:ask', x), generateFormula: x => ipcRenderer.invoke('remote-ai:generate-formula', x), troubleshoot: x => ipcRenderer.invoke('remote-ai:troubleshoot', x) },","remoteAI: { config: () => ipcRenderer.invoke('remote-ai:config'), saveConfig: x => ipcRenderer.invoke('remote-ai:save-config', x), test: () => ipcRenderer.invoke('remote-ai:test'), search: q => ipcRenderer.invoke('remote-ai:search', q), ask: x => ipcRenderer.invoke('remote-ai:ask', x), generateFormula: x => ipcRenderer.invoke('remote-ai:generate-formula', x), troubleshoot: x => ipcRenderer.invoke('remote-ai:troubleshoot', x), chatGPTStatus: () => ipcRenderer.invoke('remote-ai:chatgpt-status'), chatGPTSignIn: () => ipcRenderer.invoke('remote-ai:chatgpt-sign-in'), chatGPTSelectProfile: id => ipcRenderer.invoke('remote-ai:chatgpt-select-profile', id), chatGPTDisconnect: () => ipcRenderer.invoke('remote-ai:chatgpt-disconnect') },",'preload');
 write('preload.js',pre);
 
 let h=read('renderer/index.html');
 h=once(h,'<option value="openai">OpenAI</option><option value="anthropic">Anthropic</option>','<option value="chatgpt">Sign in with ChatGPT (eligible plans)</option><option value="openai">OpenAI API (API key)</option><option value="anthropic">Anthropic</option>','provider select');
 h=once(h,'<label class="f" style="margin-top:10px">AI API key<input id="remoteApiKey"','<label class="f" id="remoteApiKeyRow" style="margin-top:10px">AI API key<input id="remoteApiKey"','API key row');
-h=once(h,'     <p class="small" id="remoteKeyState" style="margin-top:10px">Loading connection status…</p>','     <p class="small" id="remoteKeyState" style="margin-top:10px">Loading connection status…</p>\n     <div class="note" style="margin-top:12px" id="chatgptConnectionCard"><b>Sign in with ChatGPT</b><p class="small">Use an eligible ChatGPT plan without an API key. Sign-in and encrypted credentials stay on this Windows device. AMAAK never receives your password or exposes OAuth tokens to the renderer.</p><div class="row" style="flex-wrap:wrap"><button class="btn pri" id="chatgptSignIn">Sign in with ChatGPT</button><button class="btn" id="chatgptDisconnect">Disconnect</button><button class="btn" id="chatgptUsage">Manage plan usage</button></div><p class="small" id="chatgptAccountStatus">Checking ChatGPT connection…</p><label class="f">ChatGPT model<select id="chatgptModelSelect"><option value="">Sign in to load available models</option></select></label></div>','ChatGPT panel');
+h=once(h,'     <p class="small" id="remoteKeyState" style="margin-top:10px">Loading connection status…</p>','     <p class="small" id="remoteKeyState" style="margin-top:10px">Loading connection status…</p>\n     <div class="note" style="margin-top:12px" id="chatgptConnectionCard"><b>Sign in with ChatGPT</b><p class="small">Use an eligible ChatGPT plan without an API key. Sign-in and encrypted credentials stay on this Windows device. AMAAK never receives your password or exposes OAuth tokens to the renderer.</p><div class="row" style="flex-wrap:wrap"><button class="btn pri" id="chatgptSignIn">Add another ChatGPT account</button><button class="btn" id="chatgptDisconnect">Disconnect</button><button class="btn" id="chatgptUsage">Manage plan usage</button></div><p class="small" id="chatgptAccountStatus">Checking ChatGPT connection…</p><label class="f">ChatGPT account<select id="chatgptProfileSelect"><option value="">No saved accounts</option></select></label><label class="f">ChatGPT model<select id="chatgptModelSelect"><option value="">Sign in to load available models</option></select></label></div>','ChatGPT panel');
 write('renderer/index.html',h);
 
 let ui=read('renderer/js/remote-ai.js');
@@ -122,6 +123,10 @@ ui=once(ui,"  $('#remoteSave').addEventListener('click', async () => {",`  funct
     if(!r.ok){chatgptStatus(r.reason||'ChatGPT sign-in unavailable.');return;}
     const s=r.session||{},identity=s.identity?.email||s.identity?.name||'';
     chatgptStatus(s.status==='connected'&&s.sharing?'Connected'+(identity?': '+identity:'')+' · plan sharing enabled.':s.status==='connected'?'Signed in, but plan sharing is disabled. Reconnect and approve token sharing.':'Not connected. Local Ollama and offline tools remain available.');
+    const profiles=$('#chatgptProfileSelect');profiles.innerHTML='';
+    for(const p of r.profiles||[]){const o=document.createElement('option');o.value=p.id;o.textContent=(p.identity?.email||p.label||'ChatGPT account')+(p.status==='connected'?' · Connected':p.pending?' · Setup pending':' · Disconnected');profiles.appendChild(o);}
+    if(!profiles.options.length){const o=document.createElement('option');o.value='';o.textContent='No saved accounts';profiles.appendChild(o);}
+    profiles.value=(r.profiles||[]).some(p=>p.id===s.profileId)?s.profileId:'';
     const select=$('#chatgptModelSelect');select.innerHTML='';
     for(const m of r.models||[]){const o=document.createElement('option');o.value=m.slug;o.textContent=m.displayName||m.slug;select.appendChild(o);}
     if(!select.options.length){const o=document.createElement('option');o.value='';o.textContent='Sign in and enable plan sharing to load models';select.appendChild(o);}
@@ -130,10 +135,11 @@ ui=once(ui,"  $('#remoteSave').addEventListener('click', async () => {",`  funct
   }
   $('#chatgptSignIn').addEventListener('click',async()=>{
     const b=$('#chatgptSignIn');b.disabled=true;chatgptStatus('Opening secure ChatGPT sign-in in your browser…');
-    try{const r=await A.desk.remoteAI.chatGPTSignIn();if(!r.ok)throw Error(r.reason||'ChatGPT sign-in failed.');await refreshChatGPT();
+    try{const r=await A.desk.remoteAI.chatGPTSignIn();if(!r.ok)throw Error(r.reason||'ChatGPT sign-in failed.');await refreshChatGPT();if(r.session?.profileId)$('#chatgptProfileSelect').value=r.session.profileId;
       if(r.session?.status==='connected'&&r.session?.sharing&&r.models?.length){$('#remoteProvider').value='chatgpt';$('#remoteApiKeyRow').hidden=true;$('#remoteModel').value=r.models[0].slug;$('#chatgptModelSelect').value=r.models[0].slug;status('ChatGPT connected. Save connections to activate this provider.');}
     }catch(e){chatgptStatus(e.message);}finally{b.disabled=false;}
   });
+  $('#chatgptProfileSelect').addEventListener('change',async()=>{const id=$('#chatgptProfileSelect').value;if(!id)return;chatgptStatus('Switching ChatGPT account…');try{const r=await A.desk.remoteAI.chatGPTSelectProfile(id);if(!r.ok)throw Error(r.reason||'Could not switch account.');await refreshChatGPT();const s=r.session||{};chatgptStatus(s.status==='connected'&&s.sharing?'Active account: '+(s.identity?.email||s.profileLabel||'Connected')+'. Plan sharing enabled.':s.status==='connected'?'Account selected, but plan sharing is disabled.':'Selected account is disconnected.');}catch(e){chatgptStatus(e.message);await refreshChatGPT();}});
   $('#chatgptDisconnect').addEventListener('click',async()=>{const b=$('#chatgptDisconnect');b.disabled=true;try{const r=await A.desk.remoteAI.chatGPTDisconnect();if(!r.ok)throw Error(r.reason);await refreshChatGPT();}catch(e){chatgptStatus(e.message);}finally{b.disabled=false;}});
   $('#chatgptUsage').addEventListener('click',()=>A.desk.external('https://chatgpt.com/settings/usage'));
   $('#chatgptModelSelect').addEventListener('change',()=>{if($('#chatgptModelSelect').value)$('#remoteModel').value=$('#chatgptModelSelect').value;});
@@ -164,7 +170,7 @@ async function run(){
  const old=global.fetch;global.fetch=async()=>{throw Error('network must remain unused in disconnected smoke test');};
  try{
   const {createChatGPT}=await import('@siwc/local');
-  const client=createChatGPT({appName:'AMAAK',appId:'amaak-studio',redirectPort:0,storageDir:path.join(root,'chatgpt'),
+  const client=createChatGPT({appName:'AMAAK',appId:'amaak-studio',redirectPort:0,sendHostId:true,storageDir:path.join(root,'chatgpt'),
    credentialEncryption:{id:'electron-safe-storage-v1',isAvailable:()=>safeStorage.isEncryptionAvailable(),encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(Buffer.from(b))},
    openBrowser:async()=>{throw Error('browser must not open in offline smoke test');}});
   const session=await client.getSession();assert.equal(session.status,'disconnected');assert.equal(session.sharing,false);assert.deepEqual(await client.listProfiles(),[]);
