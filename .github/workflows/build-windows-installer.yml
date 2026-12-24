@@ -418,12 +418,12 @@ jobs:
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         env:
-          CSC_LINK: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_BASE64 }}
-          CSC_KEY_PASSWORD: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_PASSWORD }}
+          WIN_CSC_LINK: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_BASE64 }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_PASSWORD }}
           REQUIRE_SIGNING: ${{ inputs.require_signing }}
         run: |
-          if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:CSC_LINK)) { throw 'Signing was required, but AMAAK_WINDOWS_CERTIFICATE_BASE64 is not configured in GitHub Actions secrets.' }
-          if ([string]::IsNullOrWhiteSpace($env:CSC_LINK)) { Write-Warning 'No Authenticode certificate configured. This build will be unsigned.' }
+          if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'Signing was required, but AMAAK_WINDOWS_CERTIFICATE_BASE64 is not configured in GitHub Actions secrets.' }
+          if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { Write-Warning 'No Authenticode certificate configured. This build will be unsigned.' }
           npm run dist:offline
           if ($LASTEXITCODE -ne 0) { throw 'Windows NSIS build failed.' }
 
@@ -431,13 +431,13 @@ jobs:
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         env:
-          CSC_LINK: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_BASE64 }}
+          WIN_CSC_LINK: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_BASE64 }}
           REQUIRE_SIGNING: ${{ inputs.require_signing }}
         run: |
           $setup = Get-ChildItem 'dist' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' -ErrorAction Stop | Select-Object -First 1
           if (-not $setup) { throw 'NSIS setup executable was not produced.' }
           $signature = Get-AuthenticodeSignature -FilePath $setup.FullName
-          if (![string]::IsNullOrWhiteSpace($env:CSC_LINK)) {
+          if (![string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) {
             if ($signature.Status -ne 'Valid') { throw "NSIS installer Authenticode signature is not valid: $($signature.Status) $($signature.StatusMessage)" }
             Write-Host "Signed publisher: $($signature.SignerCertificate.Subject)"
             $appExe = Get-ChildItem 'dist/win-unpacked' -Filter 'AMAAK.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
