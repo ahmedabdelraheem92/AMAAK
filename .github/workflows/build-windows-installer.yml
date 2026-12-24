@@ -2,6 +2,12 @@ name: Build AMAAK Windows installer
 
 on:
   workflow_dispatch:
+    inputs:
+      require_signing:
+        description: 'Fail the release build unless a trusted Authenticode certificate is configured'
+        type: boolean
+        required: false
+        default: false
   push:
     paths:
       - 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source.zip'
@@ -77,10 +83,10 @@ jobs:
           $index = Get-Content (Join-Path $app 'renderer/index.html') -Raw
           $remote = Get-Content (Join-Path $app 'remote-ai.js') -Raw
           $preload = Get-Content (Join-Path $app 'preload.js') -Raw
-          foreach ($marker in @('id="chatgptSignIn"','id="chatgptDisconnect"','id="chatgptModelSelect"','value="chatgpt"')) {
+          foreach ($marker in @('id="chatgptSignIn"','id="chatgptDisconnect"','id="chatgptModelSelect"','id="chatgptProfileSelect"','value="chatgpt"')) {
             if (!$index.Contains($marker)) { throw "ChatGPT account UI marker missing: $marker" }
           }
-          if (!$remote.Contains('import(sdkImport)') -or !$remote.Contains("path.join(process.resourcesPath,'siwc-local','bundle','index.js')") -or !$remote.Contains('client.streamResponse') -or !$preload.Contains('chatGPTSignIn')) { throw 'Packaged SIWC bundle import, ChatGPT response bridge, or secure preload IPC is missing.' }
+          if (!$remote.Contains('import(sdkImport)') -or !$remote.Contains("path.join(process.resourcesPath,'siwc-local','bundle','index.js')") -or !$remote.Contains('client.streamResponse') -or !$remote.Contains('newProfile:true') -or !$remote.Contains('selectProfile(id)') -or !$remote.Contains('sendHostId:true') -or !$preload.Contains('chatGPTSelectProfile')) { throw 'Packaged SIWC bundle, multi-account profile flow, stable host ID, or secure preload IPC is missing.' }
           if (!(Test-Path (Join-Path $app 'vendor/siwc-local/src/index.ts'))) { throw 'Pinned official SIWC SDK source is missing.' }
           Write-Host 'Sign in with ChatGPT UI, SDK integration, secure IPC and renderer syntax validated.'
 
@@ -410,14 +416,36 @@ jobs:
 
       - name: Build compact Windows NSIS application installer
         working-directory: source/amaak_flv/apps/amaak-desktop
-        run: npm run dist:offline
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_PASSWORD }}
+          REQUIRE_SIGNING: ${{ inputs.require_signing }}
+        run: |
+          if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:CSC_LINK)) { throw 'Signing was required, but AMAAK_WINDOWS_CERTIFICATE_BASE64 is not configured in GitHub Actions secrets.' }
+          if ([string]::IsNullOrWhiteSpace($env:CSC_LINK)) { Write-Warning 'No Authenticode certificate configured. This build will be unsigned.' }
+          npm run dist:offline
+          if ($LASTEXITCODE -ne 0) { throw 'Windows NSIS build failed.' }
 
       - name: Verify compact NSIS installer and packaged ChatGPT SDK
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.AMAAK_WINDOWS_CERTIFICATE_BASE64 }}
+          REQUIRE_SIGNING: ${{ inputs.require_signing }}
         run: |
           $setup = Get-ChildItem 'dist' -Filter 'AMAAK_Offline_Enterprise_Setup.exe' -ErrorAction Stop | Select-Object -First 1
           if (-not $setup) { throw 'NSIS setup executable was not produced.' }
+          $signature = Get-AuthenticodeSignature -FilePath $setup.FullName
+          if (![string]::IsNullOrWhiteSpace($env:CSC_LINK)) {
+            if ($signature.Status -ne 'Valid') { throw "NSIS installer Authenticode signature is not valid: $($signature.Status) $($signature.StatusMessage)" }
+            Write-Host "Signed publisher: $($signature.SignerCertificate.Subject)"
+            $appExe = Get-ChildItem 'dist/win-unpacked' -Filter 'AMAAK.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (!$appExe) { throw 'Packaged AMAAK.exe is missing.' }
+            $appSignature = Get-AuthenticodeSignature -FilePath $appExe.FullName
+            if ($appSignature.Status -ne 'Valid') { throw "AMAAK.exe Authenticode signature is not valid: $($appSignature.Status) $($appSignature.StatusMessage)" }
+          } elseif ($env:REQUIRE_SIGNING -eq 'true') { throw 'A signed release was required, but no certificate was configured.' }
+          else { Write-Warning 'Installer is unsigned. Add the Authenticode certificate secrets before public distribution.' }
           if ($setup.Length -ge 2GB) { throw 'Core NSIS setup unexpectedly exceeds 2 GB.' }
           if (Test-Path 'dist/win-unpacked/resources/runtime') { throw 'Runtime was embedded in NSIS. Expected a sidecar runtime bundle.' }
           $asar = 'dist/win-unpacked/resources/app.asar'
