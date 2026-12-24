@@ -207,8 +207,8 @@ patchOnce('renderer/js/main.js',
   "const ALLV = [...A.VIEWS, 'settings'];",
   "const ALLV = [...A.VIEWS, 'settings'];");
 patchOnce('main.js',
-  "'About AMAAK': 'عن عطار' };",
-  "'About AMAAK': 'عن عطار', 'Flavour & Aroma Lab': 'مختبر النكهات والروائح' };");
+  "'About AMAAK': 'عن ' };",
+  "'About AMAAK': 'عن اماك', 'Flavour & Aroma Lab': 'مختبر النكهات والروائح' };");
 patchOnce('main.js',
   "[ 'Bench', 'bench' ], [ 'My formulas', 'formulas' ], [ 'Spice atlas', 'atlas' ],",
   "['Bench', 'bench' ], [ 'My formulas', 'formulas' ], [ 'Spice atlas', 'atlas' ], [ 'Flavour & Aroma Lab', 'flavour-lab' ],");
