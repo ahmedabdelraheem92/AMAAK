@@ -14,6 +14,7 @@ on:
       - 'build/apply-formulation-intelligence.js'
       - 'build/apply-python-toolkit.js'
       - 'build/apply-siwc.js'
+      - 'build/apply-arabic-branding.js'
       - 'build/python/**'
       - '.github/workflows/build-windows-installer.yml'
 
@@ -39,6 +40,12 @@ jobs:
           if (!(Test-Path (Join-Path $app 'package.json'))) { throw 'AMAAK desktop package.json is missing.' }
           $p = Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json
           if ($p.version -ne '1.9.6' -or $p.build.extraMetadata.version -ne '1.9.6') { throw 'AMAAK source/build metadata must both be 1.9.6.' }
+
+      - name: Enforce AMAAK-only Arabic product branding
+        shell: pwsh
+        run: |
+          node build/apply-arabic-branding.js source/amaak_flv/apps/amaak-desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Arabic AMAAK branding cleanup failed.' }
           foreach ($required in @('tds-ocr.js','renderer/pdf-ocr-renderer.html','tests/tds-pdf-ocr.electron.js','tests/remote-ai-live.test.js')) {
             if (!(Test-Path (Join-Path $app $required))) { throw "Source archive is missing required TDS/OCR file: $required. Replace the repository ZIP with the updated source archive." }
           }
@@ -71,6 +78,12 @@ jobs:
           if (!(Test-Path (Join-Path $vendor 'LICENSE'))) { throw 'OpenAI DevKit license file is missing.' }
           node build/apply-siwc.js source/amaak_flv/apps/amaak-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Sign in with ChatGPT integration overlay failed.' }
+
+      - name: Verify Arabic branding after all source overlays
+        shell: pwsh
+        run: |
+          node build/apply-arabic-branding.js source/amaak_flv/apps/amaak-desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Final Arabic branding verification failed.' }
 
       - name: Validate Sign in with ChatGPT Electron integration
         shell: pwsh
