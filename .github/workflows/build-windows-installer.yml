@@ -369,17 +369,26 @@ jobs:
       - name: Run deterministic engine and mock integration tests
         working-directory: source/amaak_flv/apps/amaak-desktop
         run: |
-          npm run test:rd
-          npm run test:ii
-          npm run test:knowledge
-          npm run test:tds
-          npm run test:tds:ocr
-          npm run test:remote-ai:mock
-          if ($LASTEXITCODE -ne 0) { throw 'Remote AI mock tests failed.' }
-          npm run test:formulation-intent
-          if ($LASTEXITCODE -ne 0) { throw 'Formulation intent tests failed.' }
-          npm run test:ai-routing
-          if ($LASTEXITCODE -ne 0) { throw 'Cloud/local AI routing tests failed.' }
+          $tests = @(
+            'test:rd',
+            'test:ii',
+            'test:knowledge',
+            'test:tds',
+            'test:tds:ocr',
+            'test:remote-ai:mock',
+            'test:formulation-intent',
+            'test:ai-routing'
+          )
+          foreach ($testName in $tests) {
+            Write-Host "::group::AMAAK test $testName"
+            npm run $testName
+            $exitCode = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            if ($exitCode -ne 0) {
+              throw "AMAAK test '$testName' failed with exit code $exitCode."
+            }
+          }
+          Write-Host 'All deterministic R&D, TDS/OCR, AI routing and mock integration tests passed.'
 
       - name: Run optional live AI provider connectivity test
         working-directory: source/amaak_flv/apps/amaak-desktop
