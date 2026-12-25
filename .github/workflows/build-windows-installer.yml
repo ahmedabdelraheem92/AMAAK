@@ -17,6 +17,11 @@ on:
       - 'build/apply-arabic-branding.js'
       - 'build/python/**'
       - '.github/workflows/build-windows-installer.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/build-windows-installer.yml'
+      - 'AMAAK_1.9.6_TDS_OCR_Enterprise_Source.zip'
+      - 'build/**'
 
 permissions:
   contents: read
@@ -534,7 +539,6 @@ jobs:
           $sevenZipDir = Split-Path $sevenZip
           $sfxCandidates = @(
             (Join-Path $sevenZipDir '7z.sfx'),
-            (Join-Path $sevenZipDir '7z.sfx.dll'),
             (Join-Path $env:ProgramFiles '7-Zip/7z.sfx')
           )
           $sfx = $sfxCandidates | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
