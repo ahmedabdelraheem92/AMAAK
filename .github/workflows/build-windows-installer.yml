@@ -548,10 +548,18 @@ jobs:
           $single = Join-Path $dist 'AMAAK_Offline_Enterprise_Full_Setup.exe'
           if (Test-Path $archive) { Remove-Item $archive -Force }
           if (Test-Path $single) { Remove-Item $single -Force }
-          & $sevenZip a -t7z -mx=3 -mmt=on $archive $setup $runtime $bootstrap
-          if ($LASTEXITCODE -ne 0) { throw '7-Zip could not create the offline payload archive.' }
-          & $sevenZip t $archive
-          if ($LASTEXITCODE -ne 0) { throw 'Offline payload archive integrity test failed.' }
+          Push-Location $dist
+          try {
+            & $sevenZip a -t7z -mx=3 -mmt=on $archive 'AMAAK_Offline_Enterprise_Setup.exe' 'AMAAK_AI_OCR_Runtime.zip' 'Install-AMAAK-Offline.ps1'
+            if ($LASTEXITCODE -ne 0) { throw '7-Zip could not create the offline payload archive.' }
+            & $sevenZip t $archive
+            if ($LASTEXITCODE -ne 0) { throw 'Offline payload archive integrity test failed.' }
+            $listing = & $sevenZip l -slt $archive
+            if ($LASTEXITCODE -ne 0) { throw 'Could not inspect offline payload archive contents.' }
+            foreach ($name in @('AMAAK_Offline_Enterprise_Setup.exe','AMAAK_AI_OCR_Runtime.zip','Install-AMAAK-Offline.ps1')) {
+              if (!($listing -match [regex]::Escape("Path = $name"))) { throw "Payload archive is missing root-level file: $name" }
+            }
+          } finally { Pop-Location }
           @'
           ;!@Install@!UTF-8!
           Title="AMAAK Offline Enterprise Installer"
