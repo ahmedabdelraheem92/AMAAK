@@ -564,6 +564,50 @@ jobs:
             "SEVENZIP_EXE=$($sevenZipCommand.Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
 
+      - name: Isolate and verify the Windows SFX execution mechanism
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sevenZip = $env:SEVENZIP_EXE
+          $sfx = $env:AMAAK_INSTALLER_SFX
+          if (!(Test-Path $sevenZip -PathType Leaf) -or !(Test-Path $sfx -PathType Leaf)) { throw 'SFX diagnostic prerequisites are missing.' }
+          $probe = Join-Path $env:RUNNER_TEMP 'amaak-sfx-probe'
+          if (Test-Path $probe) { Remove-Item $probe -Recurse -Force }
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          $probeLog = Join-Path $env:TEMP 'AMAAK-SFX-Probe.log'
+          Remove-Item $probeLog -Force -ErrorAction SilentlyContinue
+          @('@echo off','echo SFX_PROBE_STARTED> "%TEMP%\\AMAAK-SFX-Probe.log"','exit /b 0') | Set-Content -LiteralPath (Join-Path $probe 'probe.cmd') -Encoding Ascii
+          $archive = Join-Path $probe 'probe.7z'
+          $config = Join-Path $probe 'config.txt'
+          $exe = Join-Path $probe 'probe.exe'
+          Push-Location $probe
+          try {
+            & $sevenZip a -t7z $archive 'probe.cmd'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create diagnostic 7z archive.' }
+          } finally { Pop-Location }
+          @'
+          ;!@Install@!UTF-8!
+          Title="AMAAK SFX diagnostic"
+          RunProgram="cmd.exe /d /c \"%%T\\probe.cmd\""
+          ;!@InstallEnd@!
+          '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
+          $out = [System.IO.File]::Create($exe)
+          try {
+            foreach ($file in @($sfx,$config,$archive)) {
+              $stream = [System.IO.File]::OpenRead($file)
+              try { $stream.CopyTo($out) } finally { $stream.Dispose() }
+            }
+          } finally { $out.Dispose() }
+          $process = Start-Process -FilePath $exe -ArgumentList @('-y') -Wait -PassThru
+          Write-Host "Diagnostic SFX exit code: $($process.ExitCode)"
+          if (Test-Path $probeLog) { Get-Content $probeLog | Write-Host }
+          if ($process.ExitCode -ne 0 -or !(Test-Path $probeLog)) {
+            Write-Host 'SFX diagnostic directory:'
+            Get-ChildItem $probe -Force | Format-Table Name,Length
+            throw 'Minimal SFX probe failed. The failure is in the SFX module/configuration path, independent of the 4 GB AMAAK payload.'
+          }
+          Write-Host 'Minimal SFX execution passed.'
+      
       - name: Build one-file self-extracting offline installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
