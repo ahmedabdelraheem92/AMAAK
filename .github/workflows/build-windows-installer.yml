@@ -534,12 +534,25 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $sevenZipCommand = Get-Command '7z.exe' -ErrorAction SilentlyContinue
-          $candidateRoots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
-          $sfx = $candidateRoots | ForEach-Object { Join-Path $_ '7-Zip/7z.sfx' } | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
-          if (!$sevenZipCommand -or !$sfx) {
+          if (!$sevenZipCommand) {
             choco install 7zip --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'Could not install 7-Zip and its SFX module using Chocolatey.' }
+            if ($LASTEXITCODE -ne 0) { throw 'Could not install 7-Zip using Chocolatey.' }
           }
+          $sdkArchive = Join-Path $env:RUNNER_TEMP 'lzma2606.7z'
+          $sdkDir = Join-Path $env:RUNNER_TEMP 'amaak-lzma-sdk'
+          Invoke-WebRequest -Uri 'https://github.com/ip7z/7zip/releases/download/26.06/lzma2606.7z' -OutFile $sdkArchive
+          if (!(Test-Path $sdkArchive -PathType Leaf)) { throw 'Official LZMA SDK archive download failed.' }
+          New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+          $sevenZipExe = (Get-Command '7z.exe' -ErrorAction SilentlyContinue).Source
+          if (!$sevenZipExe) { $sevenZipExe = @("$env:ProgramFiles/7-Zip/7z.exe", "${env:ProgramFiles(x86)}/7-Zip/7z.exe") | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1 }
+          if (!$sevenZipExe) { throw '7z.exe is missing after installing 7-Zip.' }
+          & $sevenZipExe x $sdkArchive "-o$sdkDir" -y
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the official LZMA SDK installer SFX module.' }
+          $installerSfx = Get-ChildItem $sdkDir -Filter '7zSD.sfx' -Recurse | Select-Object -First 1
+          if (!$installerSfx) { $installerSfx = Get-ChildItem $sdkDir -Filter '7zS2.sfx' -Recurse | Select-Object -First 1 }
+          if (!$installerSfx) { throw 'Official installer SFX module 7zSD.sfx / 7zS2.sfx was not found in the LZMA SDK.' }
+          "SEVENZIP_EXE=$sevenZipExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "AMAAK_INSTALLER_SFX=$($installerSfx.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $sevenZipCommand = Get-Command '7z.exe' -ErrorAction SilentlyContinue
           if (!$sevenZipCommand) {
             $sevenZipExe = @("$env:ProgramFiles/7-Zip/7z.exe", "${env:ProgramFiles(x86)}/7-Zip/7z.exe") | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
@@ -561,9 +574,8 @@ jobs:
           $sevenZip = $env:SEVENZIP_EXE
           if (!(Test-Path $sevenZip -PathType Leaf)) { throw "7-Zip executable not found: $sevenZip" }
           $sevenZipDir = Split-Path $sevenZip
-          $sfxCandidates = @((Join-Path $sevenZipDir '7z.sfx'), (Join-Path $env:ProgramFiles '7-Zip/7z.sfx'), (Join-Path ${env:ProgramFiles(x86)} '7-Zip/7z.sfx'))
-          $sfx = $sfxCandidates | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
-          if (!$sfx) { throw "7-Zip SFX module was not found. Checked: $($sfxCandidates -join '; ')" }
+          $sfx = $env:AMAAK_INSTALLER_SFX
+          if (!(Test-Path $sfx -PathType Leaf)) { throw "Official installer SFX module not found: $sfx" }
           $dist = (Resolve-Path 'dist').Path
           $setup = Join-Path $dist 'AMAAK_Offline_Enterprise_Setup.exe'
           $runtime = Join-Path $dist 'AMAAK_AI_OCR_Runtime.zip'
@@ -618,18 +630,7 @@ jobs:
             $pfx = Join-Path $env:RUNNER_TEMP 'amaak-authenticode.pfx'
             [System.IO.File]::WriteAllBytes($pfx,[Convert]::FromBase64String($env:WIN_CSC_LINK))
             $kitsRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
-            $signtool = Get-ChildItem $kitsRoot -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\signtool.exe$' } | Sort-Object FullName -Descending | Select-Object -First 1
-            if (!$signtool) { throw 'Windows SDK x64 signtool.exe was not found.' }
-            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WIN_CSC_KEY_PASSWORD /tr 'http://timestamp.digicert.com' /td SHA256 $single
-            if ($LASTEXITCODE -ne 0) { throw 'Authenticode signing of the complete offline installer failed.' }
-            & $signtool.FullName verify /pa /v $single
-            if ($LASTEXITCODE -ne 0) { throw 'Authenticode verification of the complete offline installer failed.' }
-            Remove-Item $pfx -Force
-          } elseif ($env:REQUIRE_SIGNING -eq 'true') { throw 'Signing was required, but no certificate was configured.' }
-          else { Write-Warning 'Installer is unsigned. Configure a trusted Authenticode certificate before public distribution.' }
-          Write-Host "Single-file offline installer created: $single ($([math]::Round((Get-Item $single).Length / 1GB,2)) GB)"
-          Remove-Item $archive,$config -Force
-
+            $signtool = Get-ChildItem $kitsRoot -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\signtool.exe$'
       - name: Install full offline distribution and smoke-test
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
