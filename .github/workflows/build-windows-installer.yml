@@ -615,7 +615,7 @@ jobs:
           ;!@Install@!UTF-8!
           Title="AMAAK Offline Enterprise Installer"
           ; Run unattended in CI and interactive Windows sessions without a blocking confirmation dialog.
-          RunProgram="cmd.exe /d /c Install-AMAAK-Offline.cmd"
+          RunProgram="cmd.exe /d /c \"%%T\\Install-AMAAK-Offline.cmd\""
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
           $out = [System.IO.File]::Create($single)
@@ -635,7 +635,7 @@ jobs:
             if ($readCount -ne $configBytes.Length) { throw 'Could not read the complete embedded SFX configuration.' }
             $embeddedConfig = [System.Text.Encoding]::UTF8.GetString($embeddedConfigBytes)
           } finally { $reader.Dispose() }
-          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer') -or !$embeddedConfig.Contains('cmd.exe /d /c Install-AMAAK-Offline.cmd')) { throw 'SFX configuration was not embedded correctly or does not target the command launcher.' }
+          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer') -or !$embeddedConfig.Contains('cmd.exe /d /c \"%%T\\\\Install-AMAAK-Offline.cmd\"')) { throw 'SFX configuration was not embedded correctly or does not target the absolute temporary extraction path.' }
           & $sevenZip t $single
           if ($LASTEXITCODE -ne 0) { throw 'Final self-extracting installer archive integrity test failed.' }
           if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'Signing required, but certificate secret is missing.' }
