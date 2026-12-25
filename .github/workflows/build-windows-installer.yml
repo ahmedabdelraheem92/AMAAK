@@ -197,8 +197,7 @@ jobs:
           $catalogRaw = '{"operation":"catalog"}' | & $exe
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Python catalog operation failed.' }
           $catalog = $catalogRaw | ConvertFrom-Json
-          if (!$catalog.ok -or $catalog.result.ingredients.Count -lt 1 -or $catalog.result.compounds.Count -lt 1) { throw 'Packaged Python catalog is invalid.' }
-          $formulaRaw = '{"operation":"formulate","product":"seasoning","constraints":{"max_ingredients":6}}' | & $exe
+          if (!$catalog.ok -or $catalog.result.ingredients.Count -lt 1 -or $catalog.result.compounds.Count -lt 1) { throw 'Packaged Python catalog is invalid.' }          $formulaRaw = '{"operation":"formulate","product":"seasoning","constraints":{"max_ingredients":6}}' | & $exe
           if ($LASTEXITCODE -ne 0) { throw 'Packaged Python formulation operation failed.' }
           $formula = $formulaRaw | ConvertFrom-Json
           if (!$formula.ok -or !$formula.result.best_recipe.lines -or !$formula.result.analysis) { throw 'Packaged Python formula output is incomplete.' }
@@ -397,8 +396,7 @@ jobs:
 
       - name: Run optional live AI provider connectivity test
         working-directory: source/amaak_flv/apps/amaak-desktop
-        env:
-          AMAAK_LIVE_AI_API_KEY: ${{ secrets.AMAAK_LIVE_AI_API_KEY }}
+        env:          AMAAK_LIVE_AI_API_KEY: ${{ secrets.AMAAK_LIVE_AI_API_KEY }}
           AMAAK_LIVE_AI_BASE_URL: ${{ secrets.AMAAK_LIVE_AI_BASE_URL }}
           AMAAK_LIVE_AI_MODEL: ${{ secrets.AMAAK_LIVE_AI_MODEL }}
         shell: pwsh
@@ -597,12 +595,11 @@ jobs:
             foreach ($name in @('AMAAK_Offline_Enterprise_Setup.exe','AMAAK_AI_OCR_Runtime.zip','Install-AMAAK-Offline.ps1')) {
               if (!($listing -match [regex]::Escape("Path = $name"))) { throw "Payload archive is missing root-level file: $name" }
             }
-          } finally { Pop-Location }
-          @'
+          } finally { Pop-Location }          @'
           ;!@Install@!UTF-8!
           Title="AMAAK Offline Enterprise Installer"
           ; Run unattended in CI and interactive Windows sessions without a blocking confirmation dialog.
-          RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File Install-AMAAK-Offline.ps1"
+          RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%%T\\Install-AMAAK-Offline.ps1\""
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
           $out = [System.IO.File]::Create($single)
@@ -622,7 +619,7 @@ jobs:
             if ($readCount -ne $configBytes.Length) { throw 'Could not read the complete embedded SFX configuration.' }
             $embeddedConfig = [System.Text.Encoding]::UTF8.GetString($embeddedConfigBytes)
           } finally { $reader.Dispose() }
-          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration was not embedded at the expected offset.' }
+          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer') -or !$embeddedConfig.Contains('%%T\\Install-AMAAK-Offline.ps1')) { throw 'SFX configuration was not embedded correctly or does not target the extracted bootstrap path.' }
           & $sevenZip t $single
           if ($LASTEXITCODE -ne 0) { throw 'Final self-extracting installer archive integrity test failed.' }
           if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'Signing required, but certificate secret is missing.' }
