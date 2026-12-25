@@ -600,7 +600,7 @@ jobs:
           ;!@Install@!UTF-8!
           Title="AMAAK Offline Enterprise Installer"
           BeginPrompt="Install AMAAK with its offline AI, OCR and R&D runtimes?"
-          RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%%T\\Install-AMAAK-Offline.ps1\""
+          RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%%T\Install-AMAAK-Offline.ps1\""
           GUIMode="2"
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
