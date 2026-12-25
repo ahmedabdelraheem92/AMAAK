@@ -524,6 +524,59 @@ jobs:
           '@ | Set-Content -LiteralPath $bootstrap -Encoding utf8
           Write-Host "ZIP64 runtime archive size: $([math]::Round((Get-Item $runtimeZip).Length / 1GB, 2)) GB"
 
+      - name: Build one-file self-extracting offline installer
+        working-directory: source/amaak_flv/apps/amaak-desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dist = (Resolve-Path 'dist').Path
+          $sevenZip = (Get-Command '7z.exe' -ErrorAction Stop).Source
+          $sevenZipDir = Split-Path $sevenZip
+          $sfxCandidates = @(
+            (Join-Path $sevenZipDir '7z.sfx'),
+            (Join-Path $sevenZipDir '7z.sfx.dll'),
+            (Join-Path $env:ProgramFiles '7-Zip/7z.sfx')
+          )
+          $sfx = $sfxCandidates | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
+          if (!$sfx) { throw "7-Zip SFX module was not found. Checked: $($sfxCandidates -join '; ')" }
+          $setup = Join-Path $dist 'AMAAK_Offline_Enterprise_Setup.exe'
+          $runtime = Join-Path $dist 'AMAAK_AI_OCR_Runtime.zip'
+          $bootstrap = Join-Path $dist 'Install-AMAAK-Offline.ps1'
+          foreach ($file in @($setup,$runtime,$bootstrap)) { if (!(Test-Path $file -PathType Leaf)) { throw "Single-file installer input missing: $file" } }
+          $archive = Join-Path $dist 'AMAAK_Offline_Payload.7z'
+          $config = Join-Path $dist 'AMAAK_SFX_Config.txt'
+          $single = Join-Path $dist 'AMAAK_Offline_Enterprise_Full_Setup.exe'
+          if (Test-Path $archive) { Remove-Item $archive -Force }
+          if (Test-Path $single) { Remove-Item $single -Force }
+          & $sevenZip a -t7z -mx=3 -mmt=on $archive $setup $runtime $bootstrap
+          if ($LASTEXITCODE -ne 0) { throw '7-Zip could not create the offline payload archive.' }
+          & $sevenZip t $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Offline payload archive integrity test failed.' }
+          @'
+          ;!@Install@!UTF-8!
+          Title="AMAAK Offline Enterprise Installer"
+          BeginPrompt="Install AMAAK with its offline AI, OCR and R&D runtimes?"
+          RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File Install-AMAAK-Offline.ps1"
+          GUIMode="2"
+          ;!@InstallEnd@!
+          '@ | Set-Content -LiteralPath $config -Encoding utf8
+          $configBytes = [System.IO.File]::ReadAllBytes($config)
+          if ($configBytes.Length -ge 3 -and $configBytes[0] -eq 0xEF -and $configBytes[1] -eq 0xBB -and $configBytes[2] -eq 0xBF) { $configBytes = $configBytes[3..($configBytes.Length-1)] }
+          $out = [System.IO.File]::Create($single)
+          try {
+            foreach ($inputFile in @($sfx,$config,$archive)) {
+              $stream = [System.IO.File]::OpenRead($inputFile)
+              try { $stream.CopyTo($out) } finally { $stream.Dispose() }
+            }
+          } finally { $out.Dispose() }
+          $size = (Get-Item $single).Length
+          if ($size -ge 4GB) { throw "Single-file installer exceeds Windows executable size limit: $size bytes." }
+          $signature = [System.IO.File]::ReadAllBytes($single)
+          $tail = [System.Text.Encoding]::UTF8.GetString($signature, [Math]::Max(0,$signature.Length-4096), [Math]::Min(4096,$signature.Length))
+          if (!$tail.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration marker was not found in the final executable.' }
+          Write-Host "Single-file offline installer created: $single ($([math]::Round($size / 1GB,2)) GB)"
+          Remove-Item $archive,$config -Force
+
       - name: Install full offline distribution and smoke-test
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
@@ -558,10 +611,7 @@ jobs:
       - name: Upload complete AMAAK 1.9.6 offline distribution
         uses: actions/upload-artifact@v7
         with:
-          name: AMAAK-1.9.6-Windows-Offline-Distribution
-          path: |
-            source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Setup.exe
-            source/amaak_flv/apps/amaak-desktop/dist/AMAAK_AI_OCR_Runtime.zip
-            source/amaak_flv/apps/amaak-desktop/dist/Install-AMAAK-Offline.ps1
+          name: AMAAK-1.9.6-Windows-Single-File-Offline-Installer
+          path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Full_Setup.exe
           if-no-files-found: error
           retention-days: 14
