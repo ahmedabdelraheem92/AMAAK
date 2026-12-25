@@ -559,9 +559,7 @@ jobs:
           RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File Install-AMAAK-Offline.ps1"
           GUIMode="2"
           ;!@InstallEnd@!
-          '@ | Set-Content -LiteralPath $config -Encoding utf8
-          $configBytes = [System.IO.File]::ReadAllBytes($config)
-          if ($configBytes.Length -ge 3 -and $configBytes[0] -eq 0xEF -and $configBytes[1] -eq 0xBB -and $configBytes[2] -eq 0xBF) { $configBytes = $configBytes[3..($configBytes.Length-1)] }
+          '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
           $out = [System.IO.File]::Create($single)
           try {
             foreach ($inputFile in @($sfx,$config,$archive)) {
@@ -571,9 +569,14 @@ jobs:
           } finally { $out.Dispose() }
           $size = (Get-Item $single).Length
           if ($size -ge 4GB) { throw "Single-file installer exceeds Windows executable size limit: $size bytes." }
-          $signature = [System.IO.File]::ReadAllBytes($single)
-          $tail = [System.Text.Encoding]::UTF8.GetString($signature, [Math]::Max(0,$signature.Length-4096), [Math]::Min(4096,$signature.Length))
-          if (!$tail.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration marker was not found in the final executable.' }
+          $reader = [System.IO.File]::OpenRead($single)
+          try {
+            $reader.Seek(-[Math]::Min(4096,$reader.Length), [System.IO.SeekOrigin]::End) | Out-Null
+            $tailBytes = New-Object byte[] ([Math]::Min(4096,$reader.Length))
+            [void]$reader.Read($tailBytes,0,$tailBytes.Length)
+            $tail = [System.Text.Encoding]::UTF8.GetString($tailBytes)
+          } finally { $reader.Dispose() }
+          if (!$tail.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration marker was not found near the end of the executable.' }
           Write-Host "Single-file offline installer created: $single ($([math]::Round($size / 1GB,2)) GB)"
           Remove-Item $archive,$config -Force
 
