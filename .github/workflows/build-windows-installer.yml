@@ -581,14 +581,15 @@ jobs:
           } finally { $out.Dispose() }
           $size = (Get-Item $single).Length
           if ($size -ge 4GB) { throw "Single-file installer exceeds Windows executable size limit: $size bytes." }
+          $configBytes = [System.IO.File]::ReadAllBytes($config)
           $reader = [System.IO.File]::OpenRead($single)
           try {
-            $reader.Seek(-[Math]::Min(4096,$reader.Length), [System.IO.SeekOrigin]::End) | Out-Null
-            $tailBytes = New-Object byte[] ([Math]::Min(4096,$reader.Length))
-            [void]$reader.Read($tailBytes,0,$tailBytes.Length)
-            $tail = [System.Text.Encoding]::UTF8.GetString($tailBytes)
+            $reader.Seek((Get-Item $sfx).Length, [System.IO.SeekOrigin]::Begin) | Out-Null
+            $embeddedConfigBytes = New-Object byte[] $configBytes.Length
+            [void]$reader.Read($embeddedConfigBytes,0,$embeddedConfigBytes.Length)
+            $embeddedConfig = [System.Text.Encoding]::UTF8.GetString($embeddedConfigBytes)
           } finally { $reader.Dispose() }
-          if (!$tail.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration marker was not found near the end of the executable.' }
+          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration was not embedded immediately after the SFX module.' }
           Write-Host "Single-file offline installer created: $single ($([math]::Round($size / 1GB,2)) GB)"
           Remove-Item $archive,$config -Force
 
