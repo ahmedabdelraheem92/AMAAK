@@ -509,6 +509,7 @@ jobs:
           @'
           param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\AMAAK'))
           $ErrorActionPreference = 'Stop'
+          Start-Transcript -Path (Join-Path $env:TEMP 'AMAAK-Offline-Install.log') -Force | Out-Null
           $root = $PSScriptRoot
           $setup = Join-Path $root 'AMAAK_Offline_Enterprise_Setup.exe'
           $bundle = Join-Path $root 'AMAAK_AI_OCR_Runtime.zip'
@@ -526,6 +527,7 @@ jobs:
           if (!(Test-Path (Join-Path $resources 'runtime/ollama/ollama.exe')) -or !(Test-Path (Join-Path $resources 'runtime/ocr/tesseract.exe'))) { throw 'Ollama or OCR runtime missing.' }
           if (!(Test-Path (Join-Path $resources 'runtime/flavour/amaak-flavour.exe'))) { throw 'Python R&D engine missing from offline installation.' }
           Write-Host "AMAAK offline installation completed at $InstallDir"
+          Stop-Transcript | Out-Null
           '@ | Set-Content -LiteralPath $bootstrap -Encoding utf8
           Write-Host "ZIP64 runtime archive size: $([math]::Round((Get-Item $runtimeZip).Length / 1GB, 2)) GB"
 
@@ -655,7 +657,11 @@ jobs:
           $singleInstaller = Join-Path $dist 'AMAAK_Offline_Enterprise_Full_Setup.exe'
           if (!(Test-Path $singleInstaller)) { throw 'Final one-file SFX installer is missing.' }
           $sfxProcess = Start-Process -FilePath $singleInstaller -ArgumentList @('-y') -Wait -PassThru
-          if ($sfxProcess.ExitCode -ne 0) { throw "Final SFX installer failed with exit code $($sfxProcess.ExitCode)." }
+          if ($sfxProcess.ExitCode -ne 0) {
+            $installLog = Join-Path $env:TEMP 'AMAAK-Offline-Install.log'
+            if (Test-Path $installLog) { Get-Content $installLog -Tail 100 | Write-Host }
+            throw "Final SFX installer failed with exit code $($sfxProcess.ExitCode)."
+          }
           $installDir = Join-Path $profileRoot 'Programs/AMAAK'
           $appExe = Join-Path $installDir 'AMAAK.exe'
           if (!(Test-Path $appExe)) { throw 'Final SFX launch did not install AMAAK into the isolated user profile.' }
