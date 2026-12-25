@@ -600,7 +600,7 @@ jobs:
           ;!@Install@!UTF-8!
           Title="AMAAK Offline Enterprise Installer"
           BeginPrompt="Install AMAAK with its offline AI, OCR and R&D runtimes?"
-          RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File Install-AMAAK-Offline.ps1"
+          RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%%T\\Install-AMAAK-Offline.ps1\""
           GUIMode="2"
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
@@ -648,11 +648,17 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $dist = (Resolve-Path 'dist').Path
-          $installDir = Join-Path $env:RUNNER_TEMP 'AMAAK-Install-Smoke'
-          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
-          & (Join-Path $dist 'Install-AMAAK-Offline.ps1') -InstallDir $installDir
-          if (!$?) { throw 'Offline bootstrap installer script failed.' }
+          $profileRoot = Join-Path $env:RUNNER_TEMP 'AMAAK-SFX-Profile'
+          if (Test-Path $profileRoot) { Remove-Item $profileRoot -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $profileRoot | Out-Null
+          $env:LOCALAPPDATA = $profileRoot
+          $singleInstaller = Join-Path $dist 'AMAAK_Offline_Enterprise_Full_Setup.exe'
+          if (!(Test-Path $singleInstaller)) { throw 'Final one-file SFX installer is missing.' }
+          $sfxProcess = Start-Process -FilePath $singleInstaller -ArgumentList @('-y') -Wait -PassThru
+          if ($sfxProcess.ExitCode -ne 0) { throw "Final SFX installer failed with exit code $($sfxProcess.ExitCode)." }
+          $installDir = Join-Path $profileRoot 'Programs/AMAAK'
           $appExe = Join-Path $installDir 'AMAAK.exe'
+          if (!(Test-Path $appExe)) { throw 'Final SFX launch did not install AMAAK into the isolated user profile.' }
           if (!(Test-Path $appExe)) { throw 'Installed AMAAK executable missing.' }
           foreach ($file in @('resources/runtime/ollama/ollama.exe','resources/runtime/ocr/tesseract.exe','resources/runtime/ocr/tessdata/eng.traineddata','resources/runtime/flavour/amaak-flavour.exe','resources/runtime/manifest.json')) {
             if (!(Test-Path (Join-Path $installDir $file))) { throw "Installed runtime file missing: $file" }
