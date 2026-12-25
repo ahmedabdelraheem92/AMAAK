@@ -529,6 +529,26 @@ jobs:
           '@ | Set-Content -LiteralPath $bootstrap -Encoding utf8
           Write-Host "ZIP64 runtime archive size: $([math]::Round((Get-Item $runtimeZip).Length / 1GB, 2)) GB"
 
+      - name: Ensure 7-Zip SFX tooling is installed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sevenZipCommand = Get-Command '7z.exe' -ErrorAction SilentlyContinue
+          $candidateRoots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
+          $sfx = $candidateRoots | ForEach-Object { Join-Path $_ '7-Zip/7z.sfx' } | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
+          if (!$sevenZipCommand -or !$sfx) {
+            choco install 7zip --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Could not install 7-Zip and its SFX module using Chocolatey.' }
+          }
+          $sevenZipCommand = Get-Command '7z.exe' -ErrorAction SilentlyContinue
+          if (!$sevenZipCommand) {
+            $sevenZipExe = @("$env:ProgramFiles/7-Zip/7z.exe", "${env:ProgramFiles(x86)}/7-Zip/7z.exe") | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
+            if (!$sevenZipExe) { throw '7z.exe is missing after installing 7-Zip.' }
+            "SEVENZIP_EXE=$sevenZipExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
+            "SEVENZIP_EXE=$($sevenZipCommand.Source)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
       - name: Build one-file self-extracting offline installer
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
@@ -538,15 +558,13 @@ jobs:
           REQUIRE_SIGNING: ${{ inputs.require_signing }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $dist = (Resolve-Path 'dist').Path
-          $sevenZip = (Get-Command '7z.exe' -ErrorAction Stop).Source
+          $sevenZip = $env:SEVENZIP_EXE
+          if (!(Test-Path $sevenZip -PathType Leaf)) { throw "7-Zip executable not found: $sevenZip" }
           $sevenZipDir = Split-Path $sevenZip
-          $sfxCandidates = @(
-            (Join-Path $sevenZipDir '7z.sfx'),
-            (Join-Path $env:ProgramFiles '7-Zip/7z.sfx')
-          )
+          $sfxCandidates = @((Join-Path $sevenZipDir '7z.sfx'), (Join-Path $env:ProgramFiles '7-Zip/7z.sfx'), (Join-Path ${env:ProgramFiles(x86)} '7-Zip/7z.sfx'))
           $sfx = $sfxCandidates | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
           if (!$sfx) { throw "7-Zip SFX module was not found. Checked: $($sfxCandidates -join '; ')" }
+          $dist = (Resolve-Path 'dist').Path
           $setup = Join-Path $dist 'AMAAK_Offline_Enterprise_Setup.exe'
           $runtime = Join-Path $dist 'AMAAK_AI_OCR_Runtime.zip'
           $bootstrap = Join-Path $dist 'Install-AMAAK-Offline.ps1'
@@ -554,8 +572,7 @@ jobs:
           $archive = Join-Path $dist 'AMAAK_Offline_Payload.7z'
           $config = Join-Path $dist 'AMAAK_SFX_Config.txt'
           $single = Join-Path $dist 'AMAAK_Offline_Enterprise_Full_Setup.exe'
-          if (Test-Path $archive) { Remove-Item $archive -Force }
-          if (Test-Path $single) { Remove-Item $single -Force }
+          Remove-Item $archive,$single,$config -Force -ErrorAction SilentlyContinue
           Push-Location $dist
           try {
             & $sevenZip a -t7z -mx=3 -mmt=on $archive 'AMAAK_Offline_Enterprise_Setup.exe' 'AMAAK_AI_OCR_Runtime.zip' 'Install-AMAAK-Offline.ps1'
@@ -584,21 +601,33 @@ jobs:
             }
           } finally { $out.Dispose() }
           $size = (Get-Item $single).Length
-          if ($size -ge 4GB) { throw "Single-file installer exceeds Windows executable size limit: $size bytes." }
+          if ($size -ge 4GB) { throw "Single-file installer exceeds 4 GB: $size bytes." }
           $configBytes = [System.IO.File]::ReadAllBytes($config)
           $reader = [System.IO.File]::OpenRead($single)
           try {
             $reader.Seek((Get-Item $sfx).Length, [System.IO.SeekOrigin]::Begin) | Out-Null
-            $embeddedConfigBytes = New-Object byte[] $configBytes.Length
-            [void]$reader.Read($embeddedConfigBytes,0,$embeddedConfigBytes.Length)
+            $embeddedConfigBytes = [byte[]]::new($configBytes.Length)
+            $readCount = $reader.Read($embeddedConfigBytes,0,$embeddedConfigBytes.Length)
+            if ($readCount -ne $configBytes.Length) { throw 'Could not read the complete embedded SFX configuration.' }
             $embeddedConfig = [System.Text.Encoding]::UTF8.GetString($embeddedConfigBytes)
           } finally { $reader.Dispose() }
           if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration was not embedded immediately after the SFX module.' }
-          if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'Signing was required, but AMAAK_WINDOWS_CERTIFICATE_BASE64 is not configured.' }
+          if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'Signing required, but certificate secret is missing.' }
           if (![string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) {
+            if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_KEY_PASSWORD)) { throw 'Certificate password secret is missing.' }
             $pfx = Join-Path $env:RUNNER_TEMP 'amaak-authenticode.pfx'
             [System.IO.File]::WriteAllBytes($pfx,[Convert]::FromBase64String($env:WIN_CSC_LINK))
-            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\signtool.exe
+            $kitsRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+            $signtool = Get-ChildItem $kitsRoot -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\signtool.exe$' } | Sort-Object FullName -Descending | Select-Object -First 1
+            if (!$signtool) { throw 'Windows SDK x64 signtool.exe was not found.' }
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WIN_CSC_KEY_PASSWORD /tr 'http://timestamp.digicert.com' /td SHA256 $single
+            if ($LASTEXITCODE -ne 0) { throw 'Authenticode signing of the complete offline installer failed.' }
+            & $signtool.FullName verify /pa /v $single
+            if ($LASTEXITCODE -ne 0) { throw 'Authenticode verification of the complete offline installer failed.' }
+            Remove-Item $pfx -Force
+          } elseif ($env:REQUIRE_SIGNING -eq 'true') { throw 'Signing was required, but no certificate was configured.' }
+          else { Write-Warning 'Installer is unsigned. Configure a trusted Authenticode certificate before public distribution.' }
+          Write-Host "Single-file offline installer created: $single ($([math]::Round((Get-Item $single).Length / 1GB,2)) GB)"
           Remove-Item $archive,$config -Force
 
       - name: Install full offline distribution and smoke-test
