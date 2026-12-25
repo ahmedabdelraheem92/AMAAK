@@ -582,19 +582,32 @@ jobs:
           $runtime = Join-Path $dist 'AMAAK_AI_OCR_Runtime.zip'
           $bootstrap = Join-Path $dist 'Install-AMAAK-Offline.ps1'
           foreach ($file in @($setup,$runtime,$bootstrap)) { if (!(Test-Path $file -PathType Leaf)) { throw "Single-file installer input missing: $file" } }
+          $launcher = Join-Path $dist 'Install-AMAAK-Offline.cmd'
+          @'
+          @echo off
+          setlocal
+          set "LOG=%TEMP%\AMAAK-SFX-Launcher.log"
+          echo SFX launcher started at %DATE% %TIME% > "%LOG%"
+          echo Script directory: %~dp0 >> "%LOG%"
+          powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0Install-AMAAK-Offline.ps1" >> "%LOG%" 2>&1
+          set "RC=%ERRORLEVEL%"
+          echo Bootstrap exit code: %RC% >> "%LOG%"
+          exit /b %RC%
+          '@ | Set-Content -LiteralPath $launcher -Encoding Ascii
+          if (!(Test-Path $launcher -PathType Leaf)) { throw 'SFX command launcher was not created.' }
           $archive = Join-Path $dist 'AMAAK_Offline_Payload.7z'
           $config = Join-Path $dist 'AMAAK_SFX_Config.txt'
           $single = Join-Path $dist 'AMAAK_Offline_Enterprise_Full_Setup.exe'
           Remove-Item $archive,$single,$config -Force -ErrorAction SilentlyContinue
           Push-Location $dist
           try {
-            & $sevenZip a -t7z -mx=3 -mmt=on $archive 'AMAAK_Offline_Enterprise_Setup.exe' 'AMAAK_AI_OCR_Runtime.zip' 'Install-AMAAK-Offline.ps1'
+            & $sevenZip a -t7z -mx=3 -mmt=on $archive 'AMAAK_Offline_Enterprise_Setup.exe' 'AMAAK_AI_OCR_Runtime.zip' 'Install-AMAAK-Offline.ps1' 'Install-AMAAK-Offline.cmd'
             if ($LASTEXITCODE -ne 0) { throw '7-Zip could not create the offline payload archive.' }
             & $sevenZip t $archive
             if ($LASTEXITCODE -ne 0) { throw 'Offline payload archive integrity test failed.' }
             $listing = & $sevenZip l -slt $archive
             if ($LASTEXITCODE -ne 0) { throw 'Could not inspect offline payload archive contents.' }
-            foreach ($name in @('AMAAK_Offline_Enterprise_Setup.exe','AMAAK_AI_OCR_Runtime.zip','Install-AMAAK-Offline.ps1')) {
+            foreach ($name in @('AMAAK_Offline_Enterprise_Setup.exe','AMAAK_AI_OCR_Runtime.zip','Install-AMAAK-Offline.ps1','Install-AMAAK-Offline.cmd')) {
               if (!($listing -match [regex]::Escape("Path = $name"))) { throw "Payload archive is missing root-level file: $name" }
             }
           } finally { Pop-Location }
@@ -602,7 +615,7 @@ jobs:
           ;!@Install@!UTF-8!
           Title="AMAAK Offline Enterprise Installer"
           ; Run unattended in CI and interactive Windows sessions without a blocking confirmation dialog.
-          RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"%%T\Install-AMAAK-Offline.ps1\""
+          RunProgram="cmd.exe /d /c Install-AMAAK-Offline.cmd"
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
           $out = [System.IO.File]::Create($single)
@@ -622,7 +635,7 @@ jobs:
             if ($readCount -ne $configBytes.Length) { throw 'Could not read the complete embedded SFX configuration.' }
             $embeddedConfig = [System.Text.Encoding]::UTF8.GetString($embeddedConfigBytes)
           } finally { $reader.Dispose() }
-          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer') -or !$embeddedConfig.Contains('%%T\Install-AMAAK-Offline.ps1')) { throw 'SFX configuration was not embedded correctly or does not target the extracted bootstrap path.' }
+          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer') -or !$embeddedConfig.Contains('cmd.exe /d /c Install-AMAAK-Offline.cmd')) { throw 'SFX configuration was not embedded correctly or does not target the command launcher.' }
           & $sevenZip t $single
           if ($LASTEXITCODE -ne 0) { throw 'Final self-extracting installer archive integrity test failed.' }
           if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'Signing required, but certificate secret is missing.' }
@@ -657,8 +670,7 @@ jobs:
           if (!(Test-Path $singleInstaller)) { throw 'Final one-file SFX installer is missing.' }
           $sfxProcess = Start-Process -FilePath $singleInstaller -ArgumentList @('-y') -Wait -PassThru
           if ($sfxProcess.ExitCode -ne 0) {
-            $installLog = Join-Path $env:TEMP 'AMAAK-Offline-Install.log'
-            if (Test-Path $installLog) { Get-Content $installLog -Tail 100 | Write-Host }
+            foreach ($logName in @('AMAAK-SFX-Launcher.log','AMAAK-Offline-Install.log')) { $installLog = Join-Path $env:TEMP $logName; if (Test-Path $installLog) { Write-Host "--- $logName ---"; Get-Content $installLog -Tail 120 | Write-Host } }
             throw "Final SFX installer failed with exit code $($sfxProcess.ExitCode)."
           }
           $installDir = Join-Path $profileRoot 'Programs/AMAAK'
