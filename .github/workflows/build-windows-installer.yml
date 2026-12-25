@@ -669,18 +669,6 @@ jobs:
           path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Full_Setup.exe
           if-no-files-found: error
           retention-days: 14
- } | Sort-Object FullName -Descending | Select-Object -First 1
-            if (!$signtool) { throw 'Windows SDK signtool.exe was not found.' }
-            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WIN_CSC_KEY_PASSWORD /tr 'http://timestamp.digicert.com' /td SHA256 $single
-            if ($LASTEXITCODE -ne 0) { throw 'Authenticode signing of the complete offline installer failed.' }
-            & $signtool.FullName verify /pa /v $single
-            if ($LASTEXITCODE -ne 0) { throw 'Complete offline installer Authenticode verification failed.' }
-            Remove-Item $pfx -Force
-          } elseif ($env:REQUIRE_SIGNING -eq 'true') { throw 'A signed full installer was required, but no certificate was configured.' }
-          else { Write-Warning 'Full offline installer is unsigned. Configure Authenticode certificate secrets before public distribution.' }
-          Write-Host "Single-file offline installer created: $single ($([math]::Round((Get-Item $single).Length / 1GB,2)) GB)"
-          Remove-Item $archive,$config -Force
-
       - name: Install full offline distribution and smoke-test
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
