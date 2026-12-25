@@ -572,9 +572,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $sevenZip = $env:SEVENZIP_EXE
-          if (!(Test-Path $sevenZip -PathType Leaf)) { throw "7-Zip executable not found: $sevenZip" }
-          $sevenZipDir = Split-Path $sevenZip
           $sfx = $env:AMAAK_INSTALLER_SFX
+          if (!(Test-Path $sevenZip -PathType Leaf)) { throw "7-Zip executable not found: $sevenZip" }
           if (!(Test-Path $sfx -PathType Leaf)) { throw "Official installer SFX module not found: $sfx" }
           $dist = (Resolve-Path 'dist').Path
           $setup = Join-Path $dist 'AMAAK_Offline_Enterprise_Setup.exe'
@@ -612,8 +611,7 @@ jobs:
               try { $stream.CopyTo($out) } finally { $stream.Dispose() }
             }
           } finally { $out.Dispose() }
-          $size = (Get-Item $single).Length
-          if ($size -ge 4GB) { throw "Single-file installer exceeds 4 GB: $size bytes." }
+          if ((Get-Item $single).Length -ge 4GB) { throw 'Single-file installer exceeds the supported 4 GB executable boundary.' }
           $configBytes = [System.IO.File]::ReadAllBytes($config)
           $reader = [System.IO.File]::OpenRead($single)
           try {
@@ -623,23 +621,37 @@ jobs:
             if ($readCount -ne $configBytes.Length) { throw 'Could not read the complete embedded SFX configuration.' }
             $embeddedConfig = [System.Text.Encoding]::UTF8.GetString($embeddedConfigBytes)
           } finally { $reader.Dispose() }
-          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration was not embedded immediately after the SFX module.' }
+          if (!$embeddedConfig.Contains('AMAAK Offline Enterprise Installer')) { throw 'SFX configuration was not embedded at the expected offset.' }
+          & $sevenZip t $single
+          if ($LASTEXITCODE -ne 0) { throw 'Final self-extracting installer archive integrity test failed.' }
           if ($env:REQUIRE_SIGNING -eq 'true' -and [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) { throw 'Signing required, but certificate secret is missing.' }
           if (![string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) {
             if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_KEY_PASSWORD)) { throw 'Certificate password secret is missing.' }
             $pfx = Join-Path $env:RUNNER_TEMP 'amaak-authenticode.pfx'
             [System.IO.File]::WriteAllBytes($pfx,[Convert]::FromBase64String($env:WIN_CSC_LINK))
             $kitsRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
-            $signtool = Get-ChildItem $kitsRoot -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\signtool.exe$'
+            $signtool = Get-ChildItem $kitsRoot -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\signtool.exe$' } | Sort-Object FullName -Descending | Select-Object -First 1
+            if (!$signtool) { throw 'Windows SDK x64 signtool.exe was not found.' }
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WIN_CSC_KEY_PASSWORD /tr 'http://timestamp.digicert.com' /td SHA256 $single
+            if ($LASTEXITCODE -ne 0) { throw 'Authenticode signing failed.' }
+            & $signtool.FullName verify /pa /v $single
+            if ($LASTEXITCODE -ne 0) { throw 'Authenticode verification failed.' }
+            Remove-Item $pfx -Force
+          } elseif ($env:REQUIRE_SIGNING -eq 'true') { throw 'Signing was required, but no certificate was configured.' }
+          else { Write-Warning 'Installer is unsigned. Configure a trusted Authenticode certificate before public distribution.' }
+          Write-Host "Single-file installer created: $single ($([math]::Round((Get-Item $single).Length / 1GB,2)) GB)"
+          Remove-Item $archive,$config -Force
+
       - name: Install full offline distribution and smoke-test
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $dist = (Resolve-Path 'dist').Path
           $installDir = Join-Path $env:RUNNER_TEMP 'AMAAK-Install-Smoke'
           if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
           & (Join-Path $dist 'Install-AMAAK-Offline.ps1') -InstallDir $installDir
-          if ($LASTEXITCODE -ne 0) { throw 'Offline bootstrap installer failed.' }
+          if (!$?) { throw 'Offline bootstrap installer script failed.' }
           $appExe = Join-Path $installDir 'AMAAK.exe'
           if (!(Test-Path $appExe)) { throw 'Installed AMAAK executable missing.' }
           foreach ($file in @('resources/runtime/ollama/ollama.exe','resources/runtime/ocr/tesseract.exe','resources/runtime/ocr/tessdata/eng.traineddata','resources/runtime/flavour/amaak-flavour.exe','resources/runtime/manifest.json')) {
@@ -669,6 +681,7 @@ jobs:
           path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Full_Setup.exe
           if-no-files-found: error
           retention-days: 14
+
       - name: Install full offline distribution and smoke-test
         working-directory: source/amaak_flv/apps/amaak-desktop
         shell: pwsh
