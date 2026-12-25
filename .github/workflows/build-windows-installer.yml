@@ -681,12 +681,3 @@ jobs:
           path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Full_Setup.exe
           if-no-files-found: error
           retention-days: 14
-
-
-      - name: Upload complete AMAAK 1.9.6 offline distribution
-        uses: actions/upload-artifact@v7
-        with:
-          name: AMAAK-1.9.6-Windows-Single-File-Offline-Installer
-          path: source/amaak_flv/apps/amaak-desktop/dist/AMAAK_Offline_Enterprise_Full_Setup.exe
-          if-no-files-found: error
-          retention-days: 14
