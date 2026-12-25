@@ -601,9 +601,8 @@ jobs:
           @'
           ;!@Install@!UTF-8!
           Title="AMAAK Offline Enterprise Installer"
-          BeginPrompt="Install AMAAK with its offline AI, OCR and R&D runtimes?"
+          ; Run unattended in CI and interactive Windows sessions without a blocking confirmation dialog.
           RunProgram="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File Install-AMAAK-Offline.ps1"
-          GUIMode="2"
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
           $out = [System.IO.File]::Create($single)
