@@ -576,7 +576,7 @@ jobs:
           New-Item -ItemType Directory -Path $probe | Out-Null
           $probeLog = Join-Path $env:TEMP 'AMAAK-SFX-Probe.log'
           Remove-Item $probeLog -Force -ErrorAction SilentlyContinue
-          @('@echo off','echo SFX_PROBE_STARTED> "%TEMP%\\AMAAK-SFX-Probe.log"','exit /b 0') | Set-Content -LiteralPath (Join-Path $probe 'probe.cmd') -Encoding Ascii
+          @('@echo off','echo SFX_PROBE_STARTED> "%TEMP%\AMAAK-SFX-Probe.log"','exit /b 0') | Set-Content -LiteralPath (Join-Path $probe 'probe.cmd') -Encoding Ascii
           $archive = Join-Path $probe 'probe.7z'
           $config = Join-Path $probe 'config.txt'
           $exe = Join-Path $probe 'probe.exe'
@@ -588,7 +588,7 @@ jobs:
           @'
           ;!@Install@!UTF-8!
           Title="AMAAK SFX diagnostic"
-          RunProgram="cmd.exe /d /c \"%%T\\probe.cmd\""
+          RunProgram="cmd.exe /d /c %%T\\probe.cmd"
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
           $out = [System.IO.File]::Create($exe)
