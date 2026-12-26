@@ -588,7 +588,8 @@ jobs:
           @'
           ;!@Install@!UTF-8!
           Title="AMAAK SFX diagnostic"
-          RunProgram="cmd.exe /d /c \"%%T\\probe.cmd\""
+          ExecuteFile="cmd.exe"
+          ExecuteParameters="/d /c probe.cmd"
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
           $out = [System.IO.File]::Create($exe)
@@ -660,8 +661,9 @@ jobs:
           @'
           ;!@Install@!UTF-8!
           Title="AMAAK Offline Enterprise Installer"
-          ; Run unattended in CI and interactive Windows sessions without a blocking confirmation dialog.
-          RunProgram="cmd.exe /d /c \"%%T\\Install-AMAAK-Offline.cmd\""
+          ; Run system PowerShell with the extracted directory as the current working directory.
+          ExecuteFile="powershell.exe"
+          ExecuteParameters="-NoLogo -NoProfile -ExecutionPolicy Bypass -File Install-AMAAK-Offline.ps1"
           ;!@InstallEnd@!
           '@ | ForEach-Object { [System.IO.File]::WriteAllText($config, $_, [System.Text.UTF8Encoding]::new($false)) }
           $out = [System.IO.File]::Create($single)
