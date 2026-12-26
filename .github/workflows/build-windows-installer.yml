@@ -582,7 +582,7 @@ jobs:
           $exe = Join-Path $probe 'probe.exe'
           Push-Location $probe
           try {
-            & $sevenZip a -t7z $archive 'probe.cmd'
+            & $sevenZip a -t7z -m0=Copy $archive 'probe.cmd'
             if ($LASTEXITCODE -ne 0) { throw 'Could not create diagnostic 7z archive.' }
           } finally { Pop-Location }
           @'
@@ -645,7 +645,9 @@ jobs:
           Remove-Item $archive,$single,$config -Force -ErrorAction SilentlyContinue
           Push-Location $dist
           try {
-            & $sevenZip a -t7z -mx=3 -mmt=on $archive 'AMAAK_Offline_Enterprise_Setup.exe' 'AMAAK_AI_OCR_Runtime.zip' 'Install-AMAAK-Offline.ps1' 'Install-AMAAK-Offline.cmd'
+            # The LZMA SDK installer SFX decoder must not be given a newer codec it cannot decode.
+            # The payload already contains a compressed ZIP runtime, so Copy avoids re-compressing it.
+            & $sevenZip a -t7z -m0=Copy $archive 'AMAAK_Offline_Enterprise_Setup.exe' 'AMAAK_AI_OCR_Runtime.zip' 'Install-AMAAK-Offline.ps1' 'Install-AMAAK-Offline.cmd'
             if ($LASTEXITCODE -ne 0) { throw '7-Zip could not create the offline payload archive.' }
             & $sevenZip t $archive
             if ($LASTEXITCODE -ne 0) { throw 'Offline payload archive integrity test failed.' }
