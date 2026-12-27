@@ -663,7 +663,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sevenZip = $env:SEVENZIP_EXE
           $sfx = $env:AMAAK_INSTALLER_SFX
+          $mt = $env:AMAAK_MT_EXE
           if (!(Test-Path $sevenZip -PathType Leaf)) { throw "7-Zip executable not found: $sevenZip" }
+          if (!(Test-Path $mt -PathType Leaf)) { throw 'Windows SDK mt.exe path was not preserved for final SFX verification.' }
           if (!(Test-Path $sfx -PathType Leaf)) { throw "Official installer SFX module not found: $sfx" }
           $dist = (Resolve-Path 'dist').Path
           $setup = Join-Path $dist 'AMAAK_Offline_Enterprise_Setup.exe'
@@ -718,7 +720,7 @@ jobs:
           } finally { $out.Dispose() }
           if ((Get-Item $single).Length -ge 4GB) { throw 'Single-file installer exceeds the supported 4 GB executable boundary.' }
           $verifiedFinalManifest = Join-Path $env:RUNNER_TEMP 'amaak-final-sfx.manifest'
-          & $mt.FullName -inputresource:"$single;#1" "-out:$verifiedFinalManifest"
+          & $mt -inputresource:"$single;#1" "-out:$verifiedFinalManifest"
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $verifiedFinalManifest)) { throw 'Final SFX executable does not expose its embedded application manifest.' }
           $finalManifestText = Get-Content $verifiedFinalManifest -Raw
           if (!$finalManifestText.Contains('requestedExecutionLevel level="asInvoker"') -or !$finalManifestText.Contains('AMAAK.Offline.Installer')) { throw 'Final SFX executable manifest verification failed.' }
@@ -836,6 +838,7 @@ jobs:
           $manifestText = Get-Content $verifiedManifest -Raw
           if (!$manifestText.Contains('requestedExecutionLevel level="asInvoker"') -or !$manifestText.Contains('AMAAK.Offline.Installer')) { throw 'Embedded SFX manifest failed content verification.' }
           Write-Host 'Embedded and verified the AMAAK per-user UAC manifest in the SFX executable.'
+          "AMAAK_MT_EXE=$($mt.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "SEVENZIP_EXE=$sevenZipExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "AMAAK_INSTALLER_SFX=$($installerSfx.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $sevenZipCommand = Get-Command '7z.exe' -ErrorAction SilentlyContinue
