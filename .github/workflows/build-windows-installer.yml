@@ -560,8 +560,43 @@ jobs:
           # Embed an explicit asInvoker manifest because AMAAK installs per-user under
           # LOCALAPPDATA and does not require elevation.
           $kitsRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
-          $mt = Get-ChildItem $kitsRoot -Filter 'mt.exe' -Recurse -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\\\x64\\\\mt.exe
+                    $mt = Get-ChildItem $kitsRoot -Filter 'mt.exe' -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName.Contains('\x64\') } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (!$mt) { throw 'Windows SDK x64 mt.exe was not found; cannot embed the PCA/UAC manifest.' }
+          $manifest = Join-Path $env:RUNNER_TEMP 'amaak-installer.manifest'
+          $manifestXml = @'
+          <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+          <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+            <assemblyIdentity version="1.0.0.0" processorArchitecture="*" name="AMAAK.Offline.Installer" type="win32"/>
+            <description>AMAAK Offline Enterprise Installer</description>
+            <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+              <security>
+                <requestedPrivileges>
+                  <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+                </requestedPrivileges>
+              </security>
+            </trustInfo>
+            <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+              <application>
+                <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+                <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+                <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+                <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+              </application>
+            </compatibility>
+          </assembly>
+          '@
+          [System.IO.File]::WriteAllText($manifest, $manifestXml, [System.Text.UTF8Encoding]::new($false))
+          & $mt.FullName -manifest $manifest -outputresource:"$($installerSfx.FullName);#1"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not embed the UAC-aware manifest into the 7-Zip SFX module.' }
+          $verifiedManifest = Join-Path $env:RUNNER_TEMP 'amaak-installer-verified.manifest'
+          & $mt.FullName -inputresource:"$($installerSfx.FullName);#1" "-out:$verifiedManifest"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $verifiedManifest)) { throw 'Could not read back the embedded SFX manifest.' }
+          $manifestText = Get-Content $verifiedManifest -Raw
+          if (!$manifestText.Contains('requestedExecutionLevel level="asInvoker"') -or !$manifestText.Contains('AMAAK.Offline.Installer')) { throw 'Embedded SFX manifest failed content verification.' }
+          Write-Host 'Embedded and verified the AMAAK per-user UAC manifest in the SFX executable.'
           "AMAAK_INSTALLER_SFX=$($installerSfx.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $sevenZipCommand = Get-Command '7z.exe' -ErrorAction SilentlyContinue
           if (!$sevenZipCommand) {
